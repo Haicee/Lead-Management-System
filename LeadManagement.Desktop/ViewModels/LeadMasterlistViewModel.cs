@@ -339,14 +339,14 @@ namespace LeadManagement.Desktop.ViewModels
 
         public string ExportFilteredButtonText =>
             HasActiveFilters
-                ? $"⤓ Export Filtered ({FilteredCount:N0})"
-                : "⤓ Export Filtered";
+                ? $"📥 Download Filtered ({FilteredCount:N0})"
+                : "📥 Download Filtered";
 
-        public string ExportAllButtonText => $"⤓ Export All ({TotalCount:N0})";
+        public string ExportAllButtonText => $"📥 Download All ({TotalCount:N0})";
 
         // ─── Export Loading Modal State Properties ───
         private bool _isExportModalOpen = false;
-        private string _exportModalTitle = "Exporting Leads to Excel...";
+        private string _exportModalTitle = "Downloading Leads to Excel...";
         private string _exportModalSubtitle = string.Empty;
         private string _exportModalStatus = "Preparing data...";
         private double _exportProgressPercentage = 0;

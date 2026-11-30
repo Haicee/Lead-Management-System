@@ -216,7 +216,7 @@
                         <!-- Annual Sales (multi-select) -->
                         <controls:MultiSelectDropdown Grid.Column="4"
                                   ItemsSource="{Binding AnnualSalesItems}"
-                                  HeaderText="Sales Ranges"
+                                  HeaderText="Revenue"
                                   ToolTip="Filter by Annual Sales Range — select multiple sales ranges" />
                     </Grid>
 
@@ -301,136 +301,6 @@
                                         ToolTip="Open lead profile, edit all fields &amp; view call history">
                                     <TextBlock Text="👤" FontSize="13" VerticalAlignment="Center" HorizontalAlignment="Center"/>
                                 </Button>
-                            </DataTemplate>
-                        </DataGridTemplateColumn.CellTemplate>
-                    </DataGridTemplateColumn>
-
-                    <!-- 1. DATE (Read-only display; edit via Profile modal) -->
-                    <DataGridTemplateColumn Header="DATE" Width="115" CanUserSort="True" SortMemberPath="CallDate">
-                        <DataGridTemplateColumn.CellTemplate>
-                            <DataTemplate>
-                                <TextBlock FontSize="12" VerticalAlignment="Center">
-                                    <TextBlock.Style>
-                                        <Style TargetType="TextBlock">
-                                            <Setter Property="Text" Value="{Binding CallDate}"/>
-                                            <Setter Property="Foreground" Value="#0F172A"/>
-                                            <Style.Triggers>
-                                                <DataTrigger Binding="{Binding CallDate}" Value="">
-                                                    <Setter Property="Text" Value="—"/>
-                                                    <Setter Property="Foreground" Value="#94A3B8"/>
-                                                </DataTrigger>
-                                                <DataTrigger Binding="{Binding CallDate}" Value="{x:Null}">
-                                                    <Setter Property="Text" Value="—"/>
-                                                    <Setter Property="Foreground" Value="#94A3B8"/>
-                                                </DataTrigger>
-                                            </Style.Triggers>
-                                        </Style>
-                                    </TextBlock.Style>
-                                </TextBlock>
-                            </DataTemplate>
-                        </DataGridTemplateColumn.CellTemplate>
-                    </DataGridTemplateColumn>
-
-                    <!-- 2. CALL DISPOSITION (Read-only color-coded badge; edit via Profile modal) -->
-                    <DataGridTemplateColumn Header="CALL DISPOSITION" Width="165" CanUserSort="True" SortMemberPath="CallDisposition">
-                        <DataGridTemplateColumn.CellTemplate>
-                            <DataTemplate>
-                                <Grid VerticalAlignment="Center">
-                                    <Border Background="{Binding DispositionInfo.BackgroundHex}"
-                                            BorderBrush="{Binding DispositionInfo.BorderHex}"
-                                            BorderThickness="1" CornerRadius="8"
-                                            Padding="8,3" HorizontalAlignment="Left">
-                                        <Border.Style>
-                                            <Style TargetType="Border">
-                                                <Setter Property="Visibility" Value="Visible"/>
-                                                <Style.Triggers>
-                                                    <DataTrigger Binding="{Binding CallDisposition}" Value="">
-                                                        <Setter Property="Visibility" Value="Collapsed"/>
-                                                    </DataTrigger>
-                                                    <DataTrigger Binding="{Binding CallDisposition}" Value="{x:Null}">
-                                                        <Setter Property="Visibility" Value="Collapsed"/>
-                                                    </DataTrigger>
-                                                </Style.Triggers>
-                                            </Style>
-                                        </Border.Style>
-                                        <TextBlock Text="{Binding CallDisposition}"
-                                                   Foreground="{Binding DispositionInfo.ForegroundHex}"
-                                                   FontWeight="SemiBold" FontSize="11.5"/>
-                                    </Border>
-                                    <TextBlock Text="—" FontSize="12" Foreground="#94A3B8" VerticalAlignment="Center">
-                                        <TextBlock.Style>
-                                            <Style TargetType="TextBlock">
-                                                <Setter Property="Visibility" Value="Collapsed"/>
-                                                <Style.Triggers>
-                                                    <DataTrigger Binding="{Binding CallDisposition}" Value="">
-                                                        <Setter Property="Visibility" Value="Visible"/>
-                                                    </DataTrigger>
-                                                    <DataTrigger Binding="{Binding CallDisposition}" Value="{x:Null}">
-                                                        <Setter Property="Visibility" Value="Visible"/>
-                                                    </DataTrigger>
-                                                </Style.Triggers>
-                                            </Style>
-                                        </TextBlock.Style>
-                                    </TextBlock>
-                                </Grid>
-                            </DataTemplate>
-                        </DataGridTemplateColumn.CellTemplate>
-                    </DataGridTemplateColumn>
-
-                    <!-- 3. AGENT (Read-only display; edit via Profile modal) -->
-                    <DataGridTemplateColumn Header="AGENT" Width="140" CanUserSort="True" SortMemberPath="AssignedAgent">
-                        <DataGridTemplateColumn.CellTemplate>
-                            <DataTemplate>
-                                <TextBlock FontSize="12" VerticalAlignment="Center" TextTrimming="CharacterEllipsis">
-                                    <TextBlock.Style>
-                                        <Style TargetType="TextBlock">
-                                            <Setter Property="Text" Value="{Binding AssignedAgent, StringFormat='👤 {0}'}"/>
-                                            <Setter Property="Foreground" Value="#0F172A"/>
-                                            <Setter Property="FontWeight" Value="Medium"/>
-                                            <Style.Triggers>
-                                                <DataTrigger Binding="{Binding AssignedAgent}" Value="">
-                                                    <Setter Property="Text" Value="— Unassigned —"/>
-                                                    <Setter Property="Foreground" Value="#94A3B8"/>
-                                                    <Setter Property="FontStyle" Value="Italic"/>
-                                                    <Setter Property="FontWeight" Value="Normal"/>
-                                                </DataTrigger>
-                                                <DataTrigger Binding="{Binding AssignedAgent}" Value="{x:Null}">
-                                                    <Setter Property="Text" Value="— Unassigned —"/>
-                                                    <Setter Property="Foreground" Value="#94A3B8"/>
-                                                    <Setter Property="FontStyle" Value="Italic"/>
-                                                    <Setter Property="FontWeight" Value="Normal"/>
-                                                </DataTrigger>
-                                            </Style.Triggers>
-                                        </Style>
-                                    </TextBlock.Style>
-                                </TextBlock>
-                            </DataTemplate>
-                        </DataGridTemplateColumn.CellTemplate>
-                    </DataGridTemplateColumn>
-
-                    <!-- 4. NOTES (Read-only display; edit via Profile modal) -->
-                    <DataGridTemplateColumn Header="NOTES" Width="190" CanUserSort="True" SortMemberPath="Notes">
-                        <DataGridTemplateColumn.CellTemplate>
-                            <DataTemplate>
-                                <TextBlock FontSize="12" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"
-                                           ToolTip="{Binding Notes}">
-                                    <TextBlock.Style>
-                                        <Style TargetType="TextBlock">
-                                            <Setter Property="Text" Value="{Binding Notes}"/>
-                                            <Setter Property="Foreground" Value="#334155"/>
-                                            <Style.Triggers>
-                                                <DataTrigger Binding="{Binding Notes}" Value="">
-                                                    <Setter Property="Text" Value="—"/>
-                                                    <Setter Property="Foreground" Value="#94A3B8"/>
-                                                </DataTrigger>
-                                                <DataTrigger Binding="{Binding Notes}" Value="{x:Null}">
-                                                    <Setter Property="Text" Value="—"/>
-                                                    <Setter Property="Foreground" Value="#94A3B8"/>
-                                                </DataTrigger>
-                                            </Style.Triggers>
-                                        </Style>
-                                    </TextBlock.Style>
-                                </TextBlock>
                             </DataTemplate>
                         </DataGridTemplateColumn.CellTemplate>
                     </DataGridTemplateColumn>
@@ -907,7 +777,6 @@
                             </Grid.ColumnDefinitions>
                             <StackPanel Grid.Column="0">
                                 <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                                    <TextBlock Text="👤 " FontSize="18" VerticalAlignment="Center" />
                                     <TextBlock Text="{Binding ProfileBusinessName}" FontSize="18" FontWeight="Bold" Foreground="{StaticResource TextPrimaryBrush}" VerticalAlignment="Center" />
                                 </StackPanel>
                                 <TextBlock Text="Edit any lead details below or review call &amp; multi-client assignment history."
@@ -937,7 +806,7 @@
                                         <ItemsControl.ItemTemplate>
                                             <DataTemplate>
                                                 <Border Background="#EEF2FF" BorderBrush="#C7D2FE" BorderThickness="1" CornerRadius="6" Padding="8,4" Margin="0,0,6,4">
-                                                    <TextBlock Text="{Binding DisplayLabel}" FontSize="11.5" FontWeight="SemiBold" Foreground="#3730A3" />
+                                                    <TextBlock Text="{Binding FullName}" FontSize="11.5" FontWeight="SemiBold" Foreground="#3730A3" />
                                                 </Border>
                                             </DataTemplate>
                                         </ItemsControl.ItemTemplate>

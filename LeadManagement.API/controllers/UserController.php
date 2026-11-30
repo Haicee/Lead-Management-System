@@ -58,15 +58,16 @@ class UserController
             Response::error('Validation failed.', 422, $errors);
         }
 
-        // Check for duplicate username
-        $stmt = $this->db->prepare("SELECT COUNT(*) FROM users WHERE username = ?");
+        // Check for duplicate username (case-insensitive)
+        $stmt = $this->db->prepare("SELECT COUNT(*) FROM users WHERE LOWER(username) = LOWER(?)");
         $stmt->execute([$username]);
         if ((int) $stmt->fetchColumn() > 0) {
             Response::error('Username already exists.', 409);
         }
 
-        // Hash password and insert
-        $hashedPassword = password_hash($password, PASSWORD_BCRYPT);
+        // Hash lowercase-normalized password for case-insensitive authentication
+        $normalizedPassword = function_exists('mb_strtolower') ? mb_strtolower($password, 'UTF-8') : strtolower($password);
+        $hashedPassword = password_hash($normalizedPassword, PASSWORD_BCRYPT);
 
         $stmt = $this->db->prepare("
             INSERT INTO users (username, password, full_name, email, role, is_active) 
@@ -148,8 +149,8 @@ class UserController
             Response::error('Validation failed.', 422, $errors);
         }
 
-        // Check duplicate username for another user
-        $stmt = $this->db->prepare("SELECT COUNT(*) FROM users WHERE username = ? AND id != ?");
+        // Check duplicate username for another user (case-insensitive)
+        $stmt = $this->db->prepare("SELECT COUNT(*) FROM users WHERE LOWER(username) = LOWER(?) AND id != ?");
         $stmt->execute([$username, $id]);
         if ((int) $stmt->fetchColumn() > 0) {
             Response::error("Username '{$username}' is already taken by another account.", 409);
@@ -166,7 +167,8 @@ class UserController
 
         // Update database
         if (!empty($password)) {
-            $hashedPassword = password_hash($password, PASSWORD_BCRYPT);
+            $normalizedPassword = function_exists('mb_strtolower') ? mb_strtolower($password, 'UTF-8') : strtolower($password);
+            $hashedPassword = password_hash($normalizedPassword, PASSWORD_BCRYPT);
             $stmt = $this->db->prepare("
                 UPDATE users 
                 SET username = ?, full_name = ?, email = ?, role = ?, is_active = ?, password = ?

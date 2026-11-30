@@ -36,7 +36,7 @@
 
             <!-- Quick Action Buttons -->
             <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
-                <Button Content="Import Leads (CSV)"
+                <Button Content="Upload Leads (CSV)"
                         Style="{StaticResource SecondaryButtonStyle}"
                         Command="{Binding NavigateCommand}"
                         CommandParameter="ImportLeads"

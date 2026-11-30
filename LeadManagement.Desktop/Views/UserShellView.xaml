@@ -1,4 +1,4 @@
-<UserControl x:Class="LeadManagement.Desktop.Views.UserShellView"
+﻿<UserControl x:Class="LeadManagement.Desktop.Views.UserShellView"
              xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
@@ -439,21 +439,8 @@
                                                     <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center">
                                                         <TextBlock Text="{Binding FullName}" FontSize="15" FontWeight="Bold"
                                                                    Foreground="{StaticResource TextPrimaryBrush}" VerticalAlignment="Center"/>
-
-                                                        <!-- File count badge -->
-                                                        <Border Background="#F1F5F9" CornerRadius="6" Padding="8,3" Margin="14,0,0,0" VerticalAlignment="Center">
-                                                            <TextBlock Text="{Binding FileCount, StringFormat={}{0} files}" FontSize="11" Foreground="#475569" FontWeight="Medium"/>
-                                                        </Border>
-
-                                                        <!-- Leads count badge -->
-                                                        <Border Background="#EFF6FF" CornerRadius="6" Padding="8,3" Margin="8,0,0,0" VerticalAlignment="Center">
-                                                            <TextBlock Text="{Binding TotalLeads, StringFormat={}{0:N0} leads}" FontSize="11" Foreground="#2563EB" FontWeight="Medium"/>
-                                                        </Border>
-
-                                                        <!-- Assigned to you chip -->
-                                                        <Border Background="#ECFDF5" BorderBrush="#A7F3D0" BorderThickness="1" CornerRadius="6" Padding="8,3" Margin="8,0,0,0" VerticalAlignment="Center">
-                                                            <TextBlock Text="👤 Assigned to you" FontSize="11" Foreground="#047857" FontWeight="SemiBold"/>
-                                                        </Border>
+  
+ 
                                                     </StackPanel>
 
                                                     <!-- ACTION BUTTONS: SCRIPT & LEADS -->
@@ -484,7 +471,7 @@
                                                 <StackPanel>
                                                     <!-- Client Leads Summary Card -->
                                                     <Border Background="White" BorderBrush="{StaticResource BorderBrush}" BorderThickness="1"
-                                                            CornerRadius="8" Padding="16,14" Margin="0,0,0,10">
+                                                            CornerRadius="8" Padding="16,14" Margin="0">
                                                         <Grid>
                                                             <Grid.ColumnDefinitions>
                                                                 <ColumnDefinition Width="Auto"/>
@@ -513,76 +500,6 @@
                                                                 <TextBlock Text="👁 Open Leads Workspace"/>
                                                             </Button>
                                                         </Grid>
-                                                    </Border>
-                                                    <TextBlock Text="Client Leads Files" FontSize="12" FontWeight="SemiBold"
-                                                               Foreground="{StaticResource TextSecondaryBrush}" Margin="0,0,0,10"/>
-
-                                                    <!-- Files List -->
-                                                    <ItemsControl ItemsSource="{Binding Files}">
-                                                        <ItemsControl.ItemTemplate>
-                                                            <DataTemplate>
-                                                                <Border Background="White" BorderBrush="{StaticResource BorderBrush}" BorderThickness="1"
-                                                                        CornerRadius="8" Padding="14,10" Margin="0,0,0,8">
-                                                                    <Grid>
-                                                                        <Grid.ColumnDefinitions>
-                                                                            <ColumnDefinition Width="Auto"/> <!-- File Icon -->
-                                                                            <ColumnDefinition Width="*"/>    <!-- Name, Size, Date -->
-                                                                            <ColumnDefinition Width="Auto"/> <!-- Leads Badge -->
-                                                                            <ColumnDefinition Width="Auto"/> <!-- Preview Button -->
-                                                                            <ColumnDefinition Width="Auto"/> <!-- Export Button -->
-                                                                        </Grid.ColumnDefinitions>
-
-                                                                        <TextBlock Grid.Column="0" Text="📄" FontSize="20" VerticalAlignment="Center" Margin="0,0,12,0"/>
-
-                                                                        <StackPanel Grid.Column="1" VerticalAlignment="Center">
-                                                                            <TextBlock Text="{Binding FileName}" FontSize="13" FontWeight="SemiBold"
-                                                                                       Foreground="{StaticResource TextPrimaryBrush}"/>
-                                                                            <StackPanel Orientation="Horizontal" Margin="0,2,0,0">
-                                                                                <TextBlock Text="{Binding FileSize}" FontSize="11" Foreground="{StaticResource TextSecondaryBrush}"/>
-                                                                                <TextBlock Text=" · " FontSize="11" Foreground="{StaticResource TextSecondaryBrush}"/>
-                                                                                <TextBlock Text="{Binding FormattedDate}" FontSize="11" Foreground="{StaticResource TextSecondaryBrush}"/>
-                                                                            </StackPanel>
-                                                                        </StackPanel>
-
-                                                                        <!-- Leads badge -->
-                                                                        <Border Grid.Column="2" Background="#EFF6FF" BorderBrush="#BFDBFE" BorderThickness="1"
-                                                                                CornerRadius="6" Padding="8,4" VerticalAlignment="Center" Margin="0,0,12,0">
-                                                                            <TextBlock FontSize="11.5" Foreground="#2563EB" FontWeight="SemiBold">
-                                                                                <Run Text="{Binding TotalLeads, Mode=OneWay, StringFormat={}{0:N0}}"/>
-                                                                                <Run Text=" leads"/>
-                                                                            </TextBlock>
-                                                                        </Border>
-
-                                                                        <!-- Preview Button -->
-                                                                        <Button Grid.Column="3"
-                                                                                Command="{Binding DataContext.UserDashboard.PreviewFileCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
-                                                                                CommandParameter="{Binding}"
-                                                                                Style="{StaticResource SecondaryButtonStyle}"
-                                                                                Padding="12,6" Margin="0,0,8,0" FontSize="11.5"
-                                                                                ToolTip="View and call leads in this file">
-                                                                            <TextBlock Text="👁 View"/>
-                                                                        </Button>
-
-                                                                        <!-- Export Button (Agent work export) -->
-                                                                        <Button Grid.Column="4"
-                                                                                Command="{Binding DataContext.UserDashboard.ExportFileCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
-                                                                                CommandParameter="{Binding}"
-                                                                                Style="{StaticResource ExportButtonStyle}"
-                                                                                Padding="12,6" FontSize="11.5"
-                                                                                ToolTip="Export updated leads with latest call records and notes">
-                                                                            <TextBlock Text="📥 Export"/>
-                                                                        </Button>
-                                                                    </Grid>
-                                                                </Border>
-                                                            </DataTemplate>
-                                                        </ItemsControl.ItemTemplate>
-                                                    </ItemsControl>
-
-                                                    <!-- Empty Files Placeholder -->
-                                                    <Border Background="White" BorderBrush="{StaticResource BorderBrush}" BorderThickness="1"
-                                                            CornerRadius="8" Padding="16"
-                                                            Visibility="{Binding Files.Count, Converter={StaticResource ZeroToVisibilityConverter}, FallbackValue=Collapsed}">
-                                                        <TextBlock Text="No files available for this client yet." FontSize="12" Foreground="#64748B" HorizontalAlignment="Center"/>
                                                     </Border>
                                                 </StackPanel>
                                             </Border>
@@ -1021,8 +938,8 @@
               Visibility="{Binding UserDashboard.IsLeadProfileModalOpen, Converter={StaticResource BooleanToVisibilityConverter}}">
             <Border Background="White"
                     CornerRadius="14"
-                    Width="920"
-                    MaxHeight="780"
+                    Width="1120"
+                    MaxHeight="800"
                     HorizontalAlignment="Center"
                     VerticalAlignment="Center"
                     BorderBrush="{StaticResource BorderBrush}"
@@ -1046,7 +963,6 @@
                             </Grid.ColumnDefinitions>
                             <StackPanel Grid.Column="0">
                                 <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                                    <TextBlock Text="👤 " FontSize="18" VerticalAlignment="Center" />
                                     <TextBlock Text="{Binding UserDashboard.ProfileBusinessName}" FontSize="18" FontWeight="Bold" Foreground="{StaticResource TextPrimaryBrush}" VerticalAlignment="Center" />
                                 </StackPanel>
                                 <TextBlock Text="Edit any lead details below or review call &amp; multi-client assignment history."
@@ -1059,8 +975,15 @@
                         </Grid>
                     </Border>
 
-                    <!-- Scrollable Body: Editable Fields + History List -->
-                    <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto" Padding="24,18">
+                    <!-- Main Body: Left = Scrollable Editable Fields + History | Right = Call & Navigation Panel -->
+                    <Grid Grid.Row="1">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="260" />
+                        </Grid.ColumnDefinitions>
+
+                        <!-- Left Column: Scrollable Body -->
+                        <ScrollViewer Grid.Column="0" VerticalScrollBarVisibility="Auto" Padding="24,18">
                         <StackPanel>
                             <!-- Assigned Clients Chips -->
                             <Border Background="#F8FAFC" BorderBrush="#E2E8F0" BorderThickness="1" CornerRadius="8" Padding="14,10" Margin="0,0,0,16">
@@ -1076,7 +999,7 @@
                                         <ItemsControl.ItemTemplate>
                                             <DataTemplate>
                                                 <Border Background="#EEF2FF" BorderBrush="#C7D2FE" BorderThickness="1" CornerRadius="6" Padding="8,4" Margin="0,0,6,4">
-                                                    <TextBlock Text="{Binding DisplayLabel}" FontSize="11.5" FontWeight="SemiBold" Foreground="#3730A3" />
+                                                    <TextBlock Text="{Binding FullName}" FontSize="11.5" FontWeight="SemiBold" Foreground="#3730A3" />
                                                 </Border>
                                             </DataTemplate>
                                         </ItemsControl.ItemTemplate>
@@ -1174,7 +1097,7 @@
                                               Height="36" BorderBrush="#CBD5E1" Background="White" />
                                 </StackPanel>
                                 <StackPanel Grid.Row="3" Grid.Column="4" Margin="0,0,0,10">
-                                    <TextBlock Text="Annual Sales" FontSize="11" FontWeight="SemiBold" Foreground="#475569" Margin="0,0,0,4" />
+                                    <TextBlock Text="Revenue" FontSize="11" FontWeight="SemiBold" Foreground="#475569" Margin="0,0,0,4" />
                                     <TextBox Text="{Binding UserDashboard.ProfileAnnualSales, UpdateSourceTrigger=PropertyChanged}" Style="{StaticResource ModernTextBoxStyle}" Height="36" Padding="10,6" FontSize="13" />
                                 </StackPanel>
 
@@ -1353,6 +1276,121 @@
                             </Border>
                         </StackPanel>
                     </ScrollViewer>
+
+                        <!-- Right Column: Quick Call & Lead Navigation Panel -->
+                        <Border Grid.Column="1" Background="#F8FAFC" BorderBrush="#E2E8F0" BorderThickness="1,0,0,0" Padding="20,22">
+                            <Grid>
+                                <Grid.RowDefinitions>
+                                    <RowDefinition Height="Auto" />
+                                    <RowDefinition Height="*" />
+                                    <RowDefinition Height="Auto" />
+                                </Grid.RowDefinitions>
+
+                                <!-- Quick Call Card -->
+                                <StackPanel Grid.Row="0">
+                                    <TextBlock Text="QUICK CALL" FontSize="10.5" FontWeight="Bold" Foreground="#64748B" Margin="0,0,0,10" />
+
+                                    <Border Background="White" BorderBrush="#E2E8F0" BorderThickness="1" CornerRadius="12" Padding="18,20" Margin="0,0,0,12">
+                                        <StackPanel HorizontalAlignment="Center">
+                                            <TextBlock Text="PHONE NUMBER" FontSize="10" FontWeight="SemiBold" Foreground="#94A3B8" HorizontalAlignment="Center" />
+                                            <TextBox Text="{Binding UserDashboard.ProfileCellNumber, Mode=OneWay}"
+                                                     Style="{StaticResource SelectableTextStyle}"
+                                                     FontSize="17" FontWeight="Bold" Foreground="#0F172A"
+                                                     HorizontalAlignment="Center"
+                                                     Margin="0,4,0,18" />
+
+                                            <!-- Modern Circular Call Button with Halo Ring -->
+                                            <Border Background="#ECFDF5" CornerRadius="40" Padding="7" HorizontalAlignment="Center" Margin="0,0,0,8">
+                                                <Button Command="{Binding UserDashboard.CallProfileLeadCommand}"
+                                                        Cursor="Hand" Width="62" Height="62"
+                                                        ToolTip="Dial this lead via Zoom Phone">
+                                                    <Button.Effect>
+                                                        <DropShadowEffect Color="#10B981" BlurRadius="16" ShadowDepth="3" Direction="270" Opacity="0.35" />
+                                                    </Button.Effect>
+                                                    <Button.Style>
+                                                        <Style TargetType="Button">
+                                                            <Setter Property="Background" Value="#10B981" />
+                                                            <Setter Property="BorderBrush" Value="#059669" />
+                                                            <Setter Property="BorderThickness" Value="0" />
+                                                            <Setter Property="Template">
+                                                                <Setter.Value>
+                                                                    <ControlTemplate TargetType="Button">
+                                                                        <Border x:Name="bd" Background="{TemplateBinding Background}"
+                                                                                CornerRadius="31">
+                                                                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
+                                                                        </Border>
+                                                                        <ControlTemplate.Triggers>
+                                                                            <Trigger Property="IsMouseOver" Value="True">
+                                                                                <Setter TargetName="bd" Property="Background" Value="#059669" />
+                                                                            </Trigger>
+                                                                            <Trigger Property="IsPressed" Value="True">
+                                                                                <Setter TargetName="bd" Property="Background" Value="#047857" />
+                                                                            </Trigger>
+                                                                        </ControlTemplate.Triggers>
+                                                                    </ControlTemplate>
+                                                                </Setter.Value>
+                                                            </Setter>
+                                                        </Style>
+                                                    </Button.Style>
+                                                    <Path Data="M3.654 1.328a.678.678 0 0 0-1.015-.063L1.605 2.3c-.483.484-.661 1.169-.45 1.77a17.6 17.6 0 0 0 4.168 6.608 17.6 17.6 0 0 0 6.608 4.168c.601.211 1.286.033 1.77-.45l1.034-1.034a.678.678 0 0 0-.063-1.015l-2.307-1.794a.68.68 0 0 0-.58-.122l-2.19.547a1.75 1.75 0 0 1-1.657-.459L5.482 8.062a1.75 1.75 0 0 1-.46-1.657l.548-2.19a.68.68 0 0 0-.122-.58z"
+                                                          Fill="White" Stretch="Uniform" Width="22" Height="22" />
+                                                </Button>
+                                            </Border>
+
+                                            <TextBlock Text="Tap to Call" FontSize="11.5" FontWeight="SemiBold" Foreground="#059669"
+                                                       HorizontalAlignment="Center" Margin="0,0,0,16" />
+
+                                            <!-- Stats Stack (# of Calls on top, Date below) -->
+                                            <Border Background="#F8FAFC" BorderBrush="#E2E8F0" BorderThickness="1" CornerRadius="8" Padding="12,10">
+                                                <StackPanel HorizontalAlignment="Center">
+                                                    <StackPanel Margin="0,0,0,8" HorizontalAlignment="Center">
+                                                        <TextBlock Text="NUMBER OF CALLS" FontSize="9.5" FontWeight="SemiBold" Foreground="#94A3B8" HorizontalAlignment="Center" />
+                                                        <TextBlock Text="{Binding UserDashboard.ProfileCallCount}" FontSize="15" FontWeight="Bold" Foreground="#0F172A" HorizontalAlignment="Center" Margin="0,2,0,0" />
+                                                    </StackPanel>
+                                                    <StackPanel HorizontalAlignment="Center">
+                                                        <TextBlock Text="DATE CALLED" FontSize="9.5" FontWeight="SemiBold" Foreground="#94A3B8" HorizontalAlignment="Center" />
+                                                        <TextBlock Text="{Binding UserDashboard.ProfileCallDate, FallbackValue='—'}" FontSize="12.5" FontWeight="SemiBold" Foreground="#334155" HorizontalAlignment="Center" Margin="0,3,0,0" />
+                                                    </StackPanel>
+                                                </StackPanel>
+                                            </Border>
+                                        </StackPanel>
+                                    </Border>
+                                </StackPanel>
+
+                                <!-- Lead Navigation (Previous / Next) -->
+                                <StackPanel Grid.Row="2">
+                                    <Rectangle Height="1" Fill="#E2E8F0" Margin="0,0,0,16" />
+                                    <TextBlock Text="LEAD NAVIGATION" FontSize="10.5" FontWeight="Bold" Foreground="#64748B" Margin="0,0,0,8" />
+
+                                    <Border Background="#EFF6FF" BorderBrush="#BFDBFE" BorderThickness="1" CornerRadius="6" Padding="10,6" Margin="0,0,0,12">
+                                        <TextBlock Text="{Binding UserDashboard.ProfilePositionText}"
+                                                   FontSize="12" FontWeight="SemiBold" Foreground="#1D4ED8"
+                                                   HorizontalAlignment="Center" />
+                                    </Border>
+
+                                    <Grid>
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*" />
+                                            <ColumnDefinition Width="8" />
+                                            <ColumnDefinition Width="*" />
+                                        </Grid.ColumnDefinitions>
+                                        <Button Grid.Column="0" Content="◀ Prev"
+                                                Command="{Binding UserDashboard.PreviousProfileLeadCommand}"
+                                                IsEnabled="{Binding UserDashboard.HasPreviousProfileLead}"
+                                                Style="{StaticResource SecondaryButtonStyle}"
+                                                Height="36" FontSize="12" FontWeight="SemiBold"
+                                                ToolTip="Go to the previous lead" />
+                                        <Button Grid.Column="2" Content="Next ▶"
+                                                Command="{Binding UserDashboard.NextProfileLeadCommand}"
+                                                IsEnabled="{Binding UserDashboard.HasNextProfileLead}"
+                                                Style="{StaticResource PrimaryButtonStyle}"
+                                                Height="36" FontSize="12" FontWeight="SemiBold"
+                                                ToolTip="Go to the next lead" />
+                                    </Grid>
+                                </StackPanel>
+                            </Grid>
+                        </Border>
+                    </Grid>
 
                     <!-- Modal Footer -->
                     <Border Grid.Row="2" Background="#F8FAFC" BorderBrush="#E2E8F0" BorderThickness="0,1,0,0" CornerRadius="0,0,14,14" Padding="24,14">

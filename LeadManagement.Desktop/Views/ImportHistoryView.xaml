@@ -241,7 +241,7 @@
                                                 ToolTip="Preview all lead records in this batch" />
 
                                         <!-- Export Batch to Excel Button -->
-                                        <Button Content="⤓ Export" 
+                                        <Button Content="📥 Download" 
                                                 Command="{Binding DataContext.ExportBatchCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" 
                                                 CommandParameter="{Binding}" 
                                                 Padding="10,5" 
