@@ -132,6 +132,30 @@ try {
         $controller->assignToClient($input);
     }
 
+    elseif ($path === 'leads/drafts' && $method === 'GET') {
+        require_once __DIR__ . '/controllers/LeadController.php';
+        $controller = new LeadController();
+        $controller->getDrafts();
+    }
+
+    elseif ($path === 'leads/drafts' && $method === 'POST') {
+        require_once __DIR__ . '/controllers/LeadController.php';
+        $controller = new LeadController();
+        $controller->saveDraft($input);
+    }
+
+    elseif (preg_match('#^leads/drafts/(\d+)/assign$#', $path, $matches) && $method === 'POST') {
+        require_once __DIR__ . '/controllers/LeadController.php';
+        $controller = new LeadController();
+        $controller->assignDraftToClient((int)$matches[1], $input);
+    }
+
+    elseif ((preg_match('#^leads/drafts/(\d+)$#', $path, $matches) && $method === 'DELETE') || (preg_match('#^leads/drafts/(\d+)/delete$#', $path, $matches) && $method === 'POST')) {
+        require_once __DIR__ . '/controllers/LeadController.php';
+        $controller = new LeadController();
+        $controller->deleteDraft((int)$matches[1]);
+    }
+
     elseif (preg_match('#^leads/(\d+)/history$#', $path, $matches) && $method === 'GET') {
         require_once __DIR__ . '/controllers/LeadController.php';
         $controller = new LeadController();
@@ -207,6 +231,12 @@ try {
         require_once __DIR__ . '/controllers/ClientController.php';
         $controller = new ClientController();
         $controller->listLeads((int)$matches[1]);
+    }
+
+    elseif ((preg_match('#^clients/lists/(\d+)/rename$#', $path, $matches) && $method === 'POST') || (preg_match('#^clients/lists/(\d+)$#', $path, $matches) && $method === 'PUT')) {
+        require_once __DIR__ . '/controllers/ClientController.php';
+        $controller = new ClientController();
+        $controller->renameList((int)$matches[1], $input);
     }
 
     elseif ((preg_match('#^clients/lists/(\d+)$#', $path, $matches) && $method === 'DELETE') || ($path === 'clients/lists/delete' && $method === 'POST')) {

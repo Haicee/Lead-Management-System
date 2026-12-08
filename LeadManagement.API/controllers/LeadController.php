@@ -816,20 +816,29 @@ class LeadController
         }
         $clientName = trim($client['first_name'] . ' ' . $client['last_name']);
 
-        // Helper to generate next sequential List XX name for this client
-        $createClientList = function(int $cid): array {
-            $stmtLists = $this->db->prepare("SELECT `list_name` FROM `client_lists` WHERE `client_id` = ?");
-            $stmtLists->execute([$cid]);
-            $existingNames = $stmtLists->fetchAll(PDO::FETCH_COLUMN);
-            $maxNum = 0;
-            foreach ($existingNames as $name) {
-                if (preg_match('/(\d+)$/', (string)$name, $m)) {
-                    $num = (int)$m[1];
-                    if ($num > $maxNum) $maxNum = $num;
+        $customListName = isset($input['list_name']) ? trim((string)$input['list_name']) : '';
+        if ($customListName !== '' && mb_strlen($customListName) > 100) {
+            Response::error('List name must be 100 characters or fewer.', 422);
+        }
+
+        // Helper to create a client list using the provided name or sequential List XX fallback
+        $createClientList = function(int $cid) use ($customListName): array {
+            if ($customListName !== '') {
+                $listName = $customListName;
+            } else {
+                $stmtLists = $this->db->prepare("SELECT `list_name` FROM `client_lists` WHERE `client_id` = ?");
+                $stmtLists->execute([$cid]);
+                $existingNames = $stmtLists->fetchAll(PDO::FETCH_COLUMN);
+                $maxNum = 0;
+                foreach ($existingNames as $name) {
+                    if (preg_match('/(\d+)$/', (string)$name, $m)) {
+                        $num = (int)$m[1];
+                        if ($num > $maxNum) $maxNum = $num;
+                    }
                 }
+                $nextNum = $maxNum + 1;
+                $listName = sprintf('List %02d', $nextNum);
             }
-            $nextNum = $maxNum + 1;
-            $listName = sprintf('List %02d', $nextNum);
 
             $insList = $this->db->prepare("INSERT INTO `client_lists` (`client_id`, `list_name`) VALUES (?, ?)");
             $insList->execute([$cid, $listName]);
@@ -1157,5 +1166,365 @@ class LeadController
         $fetch = $this->db->prepare("SELECT * FROM `lead_call_history` WHERE `id` = ?");
         $fetch->execute([$historyId]);
         Response::success($fetch->fetch(), 'Call history updated');
+    }
+
+    /**
+     * Ensures lead_drafts and lead_draft_leads tables exist.
+     */
+    private function ensureDraftTables(): void
+    {
+        $this->db->exec("
+            CREATE TABLE IF NOT EXISTS `lead_drafts` (
+                `id` INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+                `draft_name` VARCHAR(100) NOT NULL,
+                `total_leads` INT UNSIGNED NOT NULL DEFAULT 0,
+                `filter_summary` VARCHAR(255) NULL DEFAULT NULL,
+                `created_at` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
+            ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+        ");
+
+        $this->db->exec("
+            CREATE TABLE IF NOT EXISTS `lead_draft_leads` (
+                `id` INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+                `draft_id` INT UNSIGNED NOT NULL,
+                `lead_id` INT UNSIGNED NOT NULL,
+
+                UNIQUE KEY `uk_draft_lead` (`draft_id`, `lead_id`),
+                INDEX `idx_ldl_lead_id` (`lead_id`),
+                CONSTRAINT `fk_ldl_draft` FOREIGN KEY (`draft_id`)
+                    REFERENCES `lead_drafts` (`id`) ON DELETE CASCADE,
+                CONSTRAINT `fk_ldl_lead` FOREIGN KEY (`lead_id`)
+                    REFERENCES `leads` (`id`) ON DELETE CASCADE
+            ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+        ");
+    }
+
+    /**
+     * Builds WHERE clause and bound parameters for `leads l` matching query() filters.
+     */
+    private function buildLeadFilterWhere(array $filters): array
+    {
+        $search = trim($filters['search'] ?? '');
+        $batchId = !empty($filters['batch_id']) ? (int)$filters['batch_id'] : null;
+
+        $cities = $this->normalizeArray($filters['cities'] ?? $filters['city'] ?? []);
+        $counties = $this->normalizeArray($filters['counties'] ?? $filters['county'] ?? []);
+        $states = $this->normalizeArray($filters['states'] ?? $filters['state'] ?? []);
+        $statuses = $this->normalizeArray($filters['statuses'] ?? $filters['status'] ?? []);
+        $sicCodes = $this->normalizeArray($filters['sic_codes'] ?? $filters['sic_code'] ?? []);
+        $sicDescs = $this->normalizeArray($filters['sic_descriptions'] ?? $filters['sic_description'] ?? $filters['industries'] ?? []);
+        $annualSales = $this->normalizeArray($filters['annual_sales'] ?? []);
+        $naicsCodes = $this->normalizeArray($filters['naics_codes'] ?? $filters['naics_code'] ?? []);
+        $naicsDescs = $this->normalizeArray($filters['naics_descriptions'] ?? $filters['naics_description'] ?? []);
+        $clients = $this->normalizeArray($filters['clients'] ?? $filters['client'] ?? []);
+        if (isset($filters['client_id']) && $filters['client_id'] !== '' && $filters['client_id'] !== null) {
+            $clients[] = (string)$filters['client_id'];
+        }
+        $agents = $this->normalizeArray($filters['agents'] ?? $filters['agent'] ?? []);
+
+        $conditions = [];
+        $params = [];
+
+        if (!empty($batchId)) {
+            $conditions[] = "l.`batch_id` = ?";
+            $params[] = $batchId;
+        }
+
+        $addInCondition = function(string $col, array $values) use (&$conditions, &$params) {
+            $filtered = array_values(array_filter($values, function($v) {
+                return $v !== null && $v !== '' && !str_starts_with($v, 'All ');
+            }));
+            if (!empty($filtered)) {
+                $placeholders = implode(',', array_fill(0, count($filtered), '?'));
+                $conditions[] = "l.`{$col}` IN ({$placeholders})";
+                foreach ($filtered as $val) {
+                    $params[] = $val;
+                }
+            }
+        };
+
+        $addInCondition('status', $statuses);
+        $addInCondition('city', $cities);
+        $addInCondition('county', $counties);
+        $addInCondition('state', $states);
+        $addInCondition('sic_code', $sicCodes);
+        $addInCondition('sic_description', $sicDescs);
+        $addInCondition('annual_sales', $annualSales);
+        $addInCondition('naics_code', $naicsCodes);
+        $addInCondition('naics_description', $naicsDescs);
+
+        if (!empty($clients)) {
+            $clientClauses = [];
+            foreach ($clients as $cVal) {
+                if ($cVal === 'Unassigned' || $cVal === '-1' || $cVal === 'unassigned') {
+                    $clientClauses[] = "NOT EXISTS (SELECT 1 FROM `lead_client_assignments` lca_u WHERE lca_u.`lead_id` = l.`id`)";
+                } elseif (is_numeric($cVal) && (int)$cVal > 0) {
+                    $clientClauses[] = "EXISTS (SELECT 1 FROM `lead_client_assignments` lca_c WHERE lca_c.`lead_id` = l.`id` AND lca_c.`client_id` = ?)";
+                    $params[] = (int)$cVal;
+                } elseif (is_string($cVal) && !empty($cVal) && !str_starts_with($cVal, 'All ')) {
+                    $clientClauses[] = "EXISTS (SELECT 1 FROM `lead_client_assignments` lca_c INNER JOIN `clients` c_f ON lca_c.`client_id` = c_f.`id` WHERE lca_c.`lead_id` = l.`id` AND CONCAT(TRIM(COALESCE(c_f.first_name, '')), ' ', TRIM(COALESCE(c_f.last_name, ''))) = ?)";
+                    $params[] = $cVal;
+                }
+            }
+            if (!empty($clientClauses)) {
+                $conditions[] = "(" . implode(' OR ', $clientClauses) . ")";
+            }
+        }
+
+        if (!empty($agents)) {
+            $agentClauses = [];
+            foreach ($agents as $aVal) {
+                $aVal = trim((string)$aVal);
+                if ($aVal === 'Unassigned' || $aVal === 'unassigned') {
+                    $agentClauses[] = "(l.`assigned_agent` IS NULL OR l.`assigned_agent` = '')";
+                } elseif ($aVal !== '' && !str_starts_with($aVal, 'All ')) {
+                    $agentClauses[] = "l.`assigned_agent` = ?";
+                    $params[] = $aVal;
+                }
+            }
+            if (!empty($agentClauses)) {
+                $conditions[] = "(" . implode(' OR ', $agentClauses) . ")";
+            }
+        }
+
+        if (!empty($search)) {
+            $term = '%' . $search . '%';
+            $conditions[] = "(l.`business_name` LIKE ? OR l.`contact_name` LIKE ? OR l.`cell_number` LIKE ? OR l.`city` LIKE ? OR l.`county` LIKE ? OR l.`address` LIKE ? OR l.`zip_code` LIKE ? OR l.`sic_code` LIKE ? OR l.`sic_description` LIKE ? OR l.`naics_code` LIKE ? OR l.`naics_description` LIKE ? OR l.`title` LIKE ? OR l.`notes` LIKE ? OR l.`assigned_agent` LIKE ? OR l.`call_disposition` LIKE ? OR EXISTS (SELECT 1 FROM `lead_client_assignments` lca_s INNER JOIN `clients` c_s ON lca_s.`client_id` = c_s.`id` WHERE lca_s.`lead_id` = l.`id` AND CONCAT(TRIM(COALESCE(c_s.first_name, '')), ' ', TRIM(COALESCE(c_s.last_name, ''))) LIKE ?))";
+            for ($k = 0; $k < 16; $k++) {
+                $params[] = $term;
+            }
+        }
+
+        $whereClause = !empty($conditions) ? 'WHERE ' . implode(' AND ', $conditions) : '';
+        return [$whereClause, $params];
+    }
+
+    /**
+     * GET /leads/drafts
+     * Returns all saved lead drafts.
+     */
+    public function getDrafts(): void
+    {
+        $this->ensureDraftTables();
+
+        $stmt = $this->db->query("
+            SELECT d.id, d.draft_name, d.filter_summary, d.created_at,
+                   COUNT(dl.lead_id) AS total_leads
+            FROM `lead_drafts` d
+            LEFT JOIN `lead_draft_leads` dl ON d.id = dl.draft_id
+            GROUP BY d.id, d.draft_name, d.filter_summary, d.created_at
+            ORDER BY d.id DESC
+        ");
+        $drafts = $stmt->fetchAll();
+        foreach ($drafts as &$d) {
+            $d['id'] = (int)$d['id'];
+            $d['total_leads'] = (int)$d['total_leads'];
+        }
+
+        Response::success($drafts, 'Drafts retrieved successfully');
+    }
+
+    /**
+     * POST /leads/drafts
+     * Saves the currently filtered leads into a named draft.
+     */
+    public function saveDraft(array $input): void
+    {
+        $this->ensureDraftTables();
+
+        $draftName = trim((string)($input['draft_name'] ?? ''));
+        if ($draftName === '') {
+            Response::error('Please enter a name for the draft.', 422);
+        }
+        if (mb_strlen($draftName) > 100) {
+            Response::error('Draft name must be 100 characters or fewer.', 422);
+        }
+
+        $filterSummary = isset($input['filter_summary']) ? trim((string)$input['filter_summary']) : null;
+        if ($filterSummary !== null && mb_strlen($filterSummary) > 255) {
+            $filterSummary = mb_substr($filterSummary, 0, 255);
+        }
+
+        $filters = $input['filters'] ?? $input;
+        [$whereClause, $params] = $this->buildLeadFilterWhere($filters);
+
+        $countStmt = $this->db->prepare("SELECT COUNT(*) FROM `leads` l {$whereClause}");
+        $countStmt->execute($params);
+        $matchedCount = (int)$countStmt->fetchColumn();
+
+        if ($matchedCount === 0) {
+            Response::error('No leads match the current filters to save as a draft.', 422);
+        }
+
+        $this->db->beginTransaction();
+        try {
+            $insDraft = $this->db->prepare("INSERT INTO `lead_drafts` (`draft_name`, `total_leads`, `filter_summary`) VALUES (?, ?, ?)");
+            $insDraft->execute([$draftName, $matchedCount, $filterSummary]);
+            $draftId = (int)$this->db->lastInsertId();
+
+            $insLeads = $this->db->prepare("
+                INSERT IGNORE INTO `lead_draft_leads` (`draft_id`, `lead_id`)
+                SELECT ?, l.`id` FROM `leads` l {$whereClause}
+            ");
+            $insLeads->execute(array_merge([$draftId], $params));
+
+            $actualStmt = $this->db->prepare("SELECT COUNT(*) FROM `lead_draft_leads` WHERE `draft_id` = ?");
+            $actualStmt->execute([$draftId]);
+            $actualCount = (int)$actualStmt->fetchColumn();
+
+            if ($actualCount !== $matchedCount) {
+                $this->db->prepare("UPDATE `lead_drafts` SET `total_leads` = ? WHERE `id` = ?")->execute([$actualCount, $draftId]);
+            }
+
+            $this->db->commit();
+
+            ActivityLogger::log(
+                'DRAFT_CREATE',
+                'Saved Lead Draft',
+                "Saved draft '{$draftName}' with {$actualCount} lead(s)"
+            );
+
+            $fetch = $this->db->prepare("SELECT id, draft_name, total_leads, filter_summary, created_at FROM `lead_drafts` WHERE id = ?");
+            $fetch->execute([$draftId]);
+            $row = $fetch->fetch();
+            if ($row) {
+                $row['id'] = (int)$row['id'];
+                $row['total_leads'] = (int)$row['total_leads'];
+            }
+
+            Response::success($row, "Saved draft '{$draftName}' with {$actualCount} lead(s).");
+        } catch (Exception $e) {
+            $this->db->rollBack();
+            Response::serverError('Failed to save draft: ' . $e->getMessage());
+        }
+    }
+
+    /**
+     * POST /leads/drafts/{id}/assign
+     * Assigns all leads in a saved draft to a chosen client and removes the draft.
+     */
+    public function assignDraftToClient(int $draftId, array $input): void
+    {
+        $this->ensureDraftTables();
+
+        if ($draftId <= 0) {
+            Response::error('Invalid draft ID.', 422);
+        }
+
+        $clientId = isset($input['client_id']) ? (int)$input['client_id'] : 0;
+        if ($clientId <= 0) {
+            Response::error('Please select a valid client.', 422);
+        }
+
+        $stmtDraft = $this->db->prepare("SELECT id, draft_name FROM `lead_drafts` WHERE id = ?");
+        $stmtDraft->execute([$draftId]);
+        $draft = $stmtDraft->fetch();
+        if (!$draft) {
+            Response::notFound('Draft not found.');
+        }
+
+        $stmtClient = $this->db->prepare("SELECT id, first_name, last_name FROM `clients` WHERE id = ?");
+        $stmtClient->execute([$clientId]);
+        $client = $stmtClient->fetch();
+        if (!$client) {
+            Response::notFound('Client not found.');
+        }
+        $clientName = trim($client['first_name'] . ' ' . $client['last_name']);
+
+        $listName = isset($input['list_name']) ? trim((string)$input['list_name']) : '';
+        if ($listName === '') {
+            $listName = trim((string)$draft['draft_name']);
+        }
+        if (mb_strlen($listName) > 100) {
+            Response::error('List name must be 100 characters or fewer.', 422);
+        }
+
+        $stmtIds = $this->db->prepare("SELECT `lead_id` FROM `lead_draft_leads` WHERE `draft_id` = ?");
+        $stmtIds->execute([$draftId]);
+        $leadIds = array_map('intval', $stmtIds->fetchAll(PDO::FETCH_COLUMN));
+
+        if (empty($leadIds)) {
+            Response::error('This draft has no leads to assign.', 422);
+        }
+
+        $this->db->beginTransaction();
+        try {
+            $insList = $this->db->prepare("INSERT INTO `client_lists` (`client_id`, `list_name`) VALUES (?, ?)");
+            $insList->execute([$clientId, $listName]);
+            $listId = (int)$this->db->lastInsertId();
+
+            $chunkSize = 500;
+            $idChunks = array_chunk($leadIds, $chunkSize);
+            $totalAssigned = 0;
+
+            foreach ($idChunks as $chunk) {
+                $placeholders = implode(',', array_fill(0, count($chunk), '?'));
+                $sql = "UPDATE `leads` SET `client_id` = ?, `client_list_id` = ? WHERE `id` IN ({$placeholders})";
+                $stmt = $this->db->prepare($sql);
+                $stmt->execute(array_merge([$clientId, $listId], $chunk));
+
+                $valueTuples = implode(',', array_fill(0, count($chunk), '(?, ?, ?)'));
+                $insSql = "INSERT INTO `lead_client_assignments` (`lead_id`, `client_id`, `client_list_id`) VALUES {$valueTuples} ON DUPLICATE KEY UPDATE `client_list_id` = VALUES(`client_list_id`)";
+                $insParams = [];
+                foreach ($chunk as $lid) {
+                    $insParams[] = $lid;
+                    $insParams[] = $clientId;
+                    $insParams[] = $listId;
+                }
+                $this->db->prepare($insSql)->execute($insParams);
+                $totalAssigned += count($chunk);
+            }
+
+            // Remove the draft after successful assignment
+            $this->db->prepare("DELETE FROM `lead_drafts` WHERE `id` = ?")->execute([$draftId]);
+
+            $this->db->commit();
+
+            ActivityLogger::log(
+                'CLIENT_ASSIGN',
+                'Assigned Draft to Client',
+                "Assigned draft '{$draft['draft_name']}' ({$totalAssigned} lead(s)) to client '{$clientName}' ({$listName})"
+            );
+
+            Response::success([
+                'assigned_count' => $totalAssigned,
+                'client_id'      => $clientId,
+                'client_name'    => $clientName,
+                'list_id'        => $listId,
+                'list_name'      => $listName
+            ], "Successfully assigned {$totalAssigned} lead(s) from draft '{$draft['draft_name']}' to {$clientName} ({$listName}).");
+        } catch (Exception $e) {
+            $this->db->rollBack();
+            Response::serverError('Failed to assign draft: ' . $e->getMessage());
+        }
+    }
+
+    /**
+     * DELETE /leads/drafts/{id} or POST /leads/drafts/{id}/delete
+     */
+    public function deleteDraft(int $draftId): void
+    {
+        $this->ensureDraftTables();
+
+        if ($draftId <= 0) {
+            Response::error('Invalid draft ID.', 422);
+        }
+
+        $stmt = $this->db->prepare("SELECT id, draft_name FROM `lead_drafts` WHERE id = ?");
+        $stmt->execute([$draftId]);
+        $draft = $stmt->fetch();
+        if (!$draft) {
+            Response::notFound('Draft not found.');
+        }
+
+        $this->db->prepare("DELETE FROM `lead_drafts` WHERE `id` = ?")->execute([$draftId]);
+
+        ActivityLogger::log(
+            'DRAFT_DELETE',
+            'Deleted Lead Draft',
+            "Deleted draft '{$draft['draft_name']}'"
+        );
+
+        Response::success(['id' => $draftId], "Draft '{$draft['draft_name']}' deleted.");
     }
 }

@@ -12,6 +12,42 @@
              FontFamily="{StaticResource AppFontFamily}">
 
     <UserControl.Resources>
+        <!-- Danger button style (inline, matches red delete pattern across the app) -->
+        <Style x:Key="DangerButtonStyle" TargetType="Button">
+            <Setter Property="FontFamily"   Value="{StaticResource AppFontFamily}"/>
+            <Setter Property="FontSize"     Value="12"/>
+            <Setter Property="FontWeight"   Value="SemiBold"/>
+            <Setter Property="Foreground"   Value="#DC2626"/>
+            <Setter Property="Background"   Value="#FEF2F2"/>
+            <Setter Property="BorderBrush"  Value="#FECACA"/>
+            <Setter Property="BorderThickness" Value="1"/>
+            <Setter Property="Padding"      Value="10,5"/>
+            <Setter Property="Cursor"       Value="Hand"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="bd"
+                                Background="{TemplateBinding Background}"
+                                BorderBrush="{TemplateBinding BorderBrush}"
+                                BorderThickness="{TemplateBinding BorderThickness}"
+                                CornerRadius="6"
+                                Padding="{TemplateBinding Padding}">
+                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="bd" Property="Background" Value="#FEE2E2"/>
+                                <Setter TargetName="bd" Property="BorderBrush" Value="#FCA5A5"/>
+                            </Trigger>
+                            <Trigger Property="IsPressed" Value="True">
+                                <Setter TargetName="bd" Property="Background" Value="#FECACA"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
         <!-- Zoom Call icon button style (Green dial button) -->
         <Style x:Key="CallIconButtonStyle" TargetType="Button">
             <Setter Property="Height" Value="28"/>
@@ -68,7 +104,7 @@
                 <!-- Title & Meta Badges -->
                 <StackPanel Grid.Column="0">
                     <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                        <TextBlock Text="Lead Masterlist" 
+                        <TextBlock Text="Masterlist" 
                                    FontSize="24" 
                                    FontWeight="Bold" 
                                    Foreground="{StaticResource TextPrimaryBrush}" 
@@ -91,9 +127,17 @@
                     <Button Content="⟳ Refresh" 
                             Command="{Binding RefreshCommand}" 
                             Style="{StaticResource SecondaryButtonStyle}" 
-                            Padding="14,8" 
+                            Padding="12,8" 
                             Margin="0,0,8,0"
                             ToolTip="Reload leads from database" />
+
+                    <!-- View Saved Drafts Modal -->
+                    <Button Content="{Binding DraftsButtonText}" 
+                            Command="{Binding OpenDraftsModalCommand}" 
+                            Style="{StaticResource SecondaryButtonStyle}" 
+                            Padding="12,8" 
+                            Margin="0,0,8,0"
+                            ToolTip="View saved drafts and assign them to a client" />
 
                     <!-- Assign Filtered Leads to Client -->
                     <Button Content="{Binding AssignToClientButtonText}" 
@@ -101,21 +145,21 @@
                             Style="{StaticResource PrimaryButtonStyle}"
                             Background="#4F46E5"
                             BorderBrush="#4338CA"
-                            Padding="14,8" 
+                            Padding="12,8" 
                             Margin="0,0,8,0"
                             ToolTip="Assign currently filtered leads directly to a client" />
 
                     <Button Content="{Binding ExportFilteredButtonText}" 
                             Command="{Binding ExportFilteredCommand}" 
                             Style="{StaticResource PrimaryButtonStyle}"
-                            Padding="14,8" 
+                            Padding="12,8" 
                             Margin="0,0,8,0"
                             ToolTip="Export currently filtered leads to Excel (.xlsx)" />
 
                     <Button Content="{Binding ExportAllButtonText}" 
                             Command="{Binding ExportAllCommand}" 
                             Style="{StaticResource PrimaryButtonStyle}"
-                            Padding="14,8" 
+                            Padding="12,8" 
                             ToolTip="Export all leads in the master database to Excel (.xlsx)" />
                 </StackPanel>
             </Grid>
@@ -1123,7 +1167,7 @@
               Panel.ZIndex="9998">
             <Border Background="White"
                     CornerRadius="14"
-                    Width="480"
+                    Width="520"
                     HorizontalAlignment="Center"
                     VerticalAlignment="Center"
                     Padding="32,28"
@@ -1166,16 +1210,26 @@
                               SelectedItem="{Binding SelectedTargetClient, Mode=TwoWay}"
                               DisplayMemberPath="FullName"
                               Height="38"
-                              Margin="0,0,0,24"
+                              Margin="0,0,0,14"
                               FontSize="13"
                               VerticalContentAlignment="Center"
                               Style="{StaticResource {x:Type ComboBox}}" />
+
+                    <!-- List Name Input -->
+                    <TextBlock Text="List Name" FontSize="12.5" FontWeight="SemiBold" Foreground="{StaticResource TextSecondaryBrush}" Margin="0,0,0,6"/>
+                    <TextBox Text="{Binding AssignListName, UpdateSourceTrigger=PropertyChanged}"
+                             Style="{StaticResource ModernTextBoxStyle}"
+                             MaxLength="100"
+                             Height="38"
+                             Padding="10,6"
+                             FontSize="13"
+                             Margin="0,0,0,24" />
 
                     <!-- Action Buttons -->
                     <Grid>
                         <Grid.ColumnDefinitions>
                             <ColumnDefinition Width="*" />
-                            <ColumnDefinition Width="12" />
+                            <ColumnDefinition Width="Auto" />
                             <ColumnDefinition Width="*" />
                         </Grid.ColumnDefinitions>
 
@@ -1185,12 +1239,34 @@
                                 Style="{StaticResource SecondaryButtonStyle}"
                                 Padding="16,9" />
 
+                        <Button Grid.Column="1"
+                                Command="{Binding SaveDraftFromAssignModalCommand}"
+                                Style="{StaticResource SecondaryButtonStyle}"
+                                Padding="16,9"
+                                Margin="10,0,0,0"
+                                ToolTip="Save this filtered list as a draft without assigning yet"
+                                Visibility="{Binding CanSaveAsDraftFromAssignModal, Converter={StaticResource BooleanToVisibilityConverter}}">
+                            <TextBlock>
+                                <TextBlock.Style>
+                                    <Style TargetType="TextBlock">
+                                        <Setter Property="Text" Value="💾 Save Draft"/>
+                                        <Style.Triggers>
+                                            <DataTrigger Binding="{Binding IsSavingDraft}" Value="True">
+                                                <Setter Property="Text" Value="Saving…"/>
+                                            </DataTrigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </TextBlock.Style>
+                            </TextBlock>
+                        </Button>
+
                         <Button Grid.Column="2"
                                 Command="{Binding ConfirmAssignClientCommand}"
                                 Style="{StaticResource PrimaryButtonStyle}"
                                 Background="#4F46E5"
                                 BorderBrush="#4338CA"
-                                Padding="16,9">
+                                Padding="16,9"
+                                Margin="10,0,0,0">
                             <TextBlock>
                                 <TextBlock.Style>
                                     <Style TargetType="TextBlock">
@@ -1205,6 +1281,143 @@
                             </TextBlock>
                         </Button>
                     </Grid>
+                </StackPanel>
+            </Border>
+        </Grid>
+
+        <!-- ======================================================== -->
+        <!-- MODAL OVERLAY: Saved Lead Drafts                         -->
+        <!-- ======================================================== -->
+        <Grid Grid.Row="0"
+              Grid.Column="0"
+              Grid.RowSpan="3"
+              Grid.ColumnSpan="3"
+              Background="#990F172A"
+              Margin="-24,-20,-24,-20"
+              HorizontalAlignment="Stretch"
+              VerticalAlignment="Stretch"
+              Visibility="{Binding IsDraftsModalOpen, Converter={StaticResource BooleanToVisibilityConverter}}"
+              Panel.ZIndex="9998">
+            <Border Background="White"
+                    CornerRadius="14"
+                    Width="640"
+                    HorizontalAlignment="Center"
+                    VerticalAlignment="Center"
+                    Padding="28,24"
+                    BorderBrush="{StaticResource BorderBrush}"
+                    BorderThickness="1">
+                <Border.Effect>
+                    <DropShadowEffect BlurRadius="36" ShadowDepth="6" Opacity="0.22" Color="#000000" />
+                </Border.Effect>
+                <StackPanel>
+                    <Grid Margin="0,0,0,16">
+                        <StackPanel>
+                            <TextBlock Text="📋 Saved Lead Drafts"
+                                       FontSize="18"
+                                       FontWeight="Bold"
+                                       Foreground="{StaticResource TextPrimaryBrush}" />
+                            <TextBlock Text="Select a saved draft list to assign it to a client or remove it."
+                                       FontSize="12.5"
+                                       Foreground="{StaticResource TextSecondaryBrush}"
+                                       Margin="0,4,0,0" />
+                        </StackPanel>
+                        <Button HorizontalAlignment="Right" VerticalAlignment="Top"
+                                Command="{Binding CloseDraftsModalCommand}"
+                                Background="Transparent" BorderThickness="0" Cursor="Hand" Padding="6">
+                            <TextBlock Text="✕" FontSize="14" Foreground="#94A3B8" />
+                        </Button>
+                    </Grid>
+
+                    <Border Background="#FEF2F2" BorderBrush="#FECACA" BorderThickness="1"
+                            CornerRadius="8" Padding="12,8" Margin="0,0,0,12"
+                            Visibility="{Binding HasDraftsError, Converter={StaticResource BooleanToVisibilityConverter}}">
+                        <TextBlock Text="{Binding DraftsErrorMessage}" Foreground="#DC2626" FontSize="12" TextWrapping="Wrap"/>
+                    </Border>
+
+                    <!-- Loading indicator -->
+                    <TextBlock Text="Loading saved drafts..."
+                               FontSize="13"
+                               Foreground="{StaticResource TextSecondaryBrush}"
+                               HorizontalAlignment="Center"
+                               Margin="0,24,0,24"
+                               Visibility="{Binding IsLoadingDrafts, Converter={StaticResource BooleanToVisibilityConverter}}" />
+
+                    <!-- Empty state -->
+                    <Border Background="#F8FAFC" BorderBrush="{StaticResource BorderBrush}" BorderThickness="1"
+                            CornerRadius="10" Padding="24,28" Margin="0,0,0,16"
+                            Visibility="{Binding HasNoDrafts, Converter={StaticResource BooleanToVisibilityConverter}}">
+                        <StackPanel HorizontalAlignment="Center">
+                            <TextBlock Text="No saved drafts yet" FontSize="14" FontWeight="SemiBold"
+                                       Foreground="{StaticResource TextPrimaryBrush}" HorizontalAlignment="Center"/>
+                            <TextBlock Text="Filter leads in the masterlist and click &quot;Save Draft&quot; to save a list for later."
+                                       FontSize="12" Foreground="{StaticResource TextSecondaryBrush}"
+                                       Margin="0,4,0,0" HorizontalAlignment="Center"/>
+                        </StackPanel>
+                    </Border>
+
+                    <!-- Drafts List -->
+                    <ScrollViewer MaxHeight="360" VerticalScrollBarVisibility="Auto"
+                                  Visibility="{Binding HasDrafts, Converter={StaticResource BooleanToVisibilityConverter}}">
+                        <ItemsControl ItemsSource="{Binding SavedDrafts}">
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate>
+                                    <Border Background="#F8FAFC" BorderBrush="{StaticResource BorderBrush}" BorderThickness="1"
+                                            CornerRadius="8" Padding="14,10" Margin="0,0,0,8">
+                                        <Grid>
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="Auto"/>
+                                                <ColumnDefinition Width="*"/>
+                                                <ColumnDefinition Width="Auto"/>
+                                                <ColumnDefinition Width="Auto"/>
+                                                <ColumnDefinition Width="Auto"/>
+                                            </Grid.ColumnDefinitions>
+
+                                            <TextBlock Grid.Column="0" Text="📋" FontSize="18" VerticalAlignment="Center" Margin="0,0,12,0"/>
+
+                                            <StackPanel Grid.Column="1" VerticalAlignment="Center" Margin="0,0,12,0">
+                                                <TextBlock Text="{Binding DraftName}" FontSize="13.5" FontWeight="SemiBold"
+                                                           Foreground="{StaticResource TextPrimaryBrush}" TextTrimming="CharacterEllipsis"/>
+                                                <TextBlock Text="{Binding FormattedDate}" FontSize="11"
+                                                           Foreground="{StaticResource TextSecondaryBrush}" Margin="0,2,0,0"/>
+                                            </StackPanel>
+
+                                            <Border Grid.Column="2" Background="#EFF6FF" BorderBrush="#BFDBFE" BorderThickness="1"
+                                                    CornerRadius="6" Padding="9,4" VerticalAlignment="Center" Margin="0,0,10,0">
+                                                <TextBlock Text="{Binding FormattedLeadCount}" FontSize="11.5"
+                                                           Foreground="#2563EB" FontWeight="SemiBold"/>
+                                            </Border>
+
+                                            <Button Grid.Column="3"
+                                                    Command="{Binding DataContext.AssignDraftCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                                                    CommandParameter="{Binding}"
+                                                    Style="{StaticResource PrimaryButtonStyle}"
+                                                    Background="#4F46E5" BorderBrush="#4338CA"
+                                                    Padding="12,6" Margin="0,0,8,0" FontSize="11.5"
+                                                    ToolTip="Assign this draft list to a client">
+                                                <TextBlock Text="👥 Assign to Client"/>
+                                            </Button>
+
+                                            <Button Grid.Column="4"
+                                                    Command="{Binding DataContext.DeleteDraftCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                                                    CommandParameter="{Binding}"
+                                                    Style="{StaticResource DangerButtonStyle}"
+                                                    Padding="10,6" FontSize="11.5"
+                                                    ToolTip="Delete this draft">
+                                                <TextBlock Text="🗑 Delete"/>
+                                            </Button>
+                                        </Grid>
+                                    </Border>
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                    </ScrollViewer>
+
+                    <Button Content="Close"
+                            Command="{Binding CloseDraftsModalCommand}"
+                            Style="{StaticResource SecondaryButtonStyle}"
+                            HorizontalAlignment="Right"
+                            Padding="18,8"
+                            Margin="0,12,0,0" />
                 </StackPanel>
             </Border>
         </Grid>

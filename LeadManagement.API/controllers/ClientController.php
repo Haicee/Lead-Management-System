@@ -661,6 +661,56 @@ class ClientController
     }
 
     /**
+     * POST /clients/lists/{id}/rename or PUT /clients/lists/{id}
+     *
+     * Renames an assigned lead list in client_lists.
+     */
+    public function renameList(int $listId, array $input): void
+    {
+        if ($listId <= 0) {
+            Response::error('Invalid list ID.', 422);
+        }
+
+        $newName = trim((string)($input['list_name'] ?? ''));
+        if ($newName === '') {
+            Response::error('Please enter a name for this list.', 422);
+        }
+        if (mb_strlen($newName) > 100) {
+            Response::error('List name must be 100 characters or fewer.', 422);
+        }
+
+        $stmt = $this->db->prepare("
+            SELECT cl.id, cl.client_id, cl.list_name, c.first_name, c.last_name
+            FROM `client_lists` cl
+            INNER JOIN `clients` c ON cl.client_id = c.id
+            WHERE cl.id = ?
+        ");
+        $stmt->execute([$listId]);
+        $list = $stmt->fetch();
+
+        if (!$list) {
+            Response::notFound('Assigned list not found.');
+        }
+
+        $oldName = $list['list_name'];
+        $clientName = trim($list['first_name'] . ' ' . $list['last_name']);
+
+        $upd = $this->db->prepare("UPDATE `client_lists` SET `list_name` = ? WHERE `id` = ?");
+        $upd->execute([$newName, $listId]);
+
+        ActivityLogger::log(
+            'CLIENT_LIST_RENAME',
+            'Renamed Assigned List',
+            "Renamed '{$oldName}' to '{$newName}' for client '{$clientName}'"
+        );
+
+        Response::success([
+            'list_id'   => $listId,
+            'list_name' => $newName
+        ], "List renamed to '{$newName}'.");
+    }
+
+    /**
      * DELETE /clients/lists/{id} or POST /clients/lists/delete
      *
      * Removes an assigned list and unassigns its leads from the client (returning them to Unassigned in Masterlist).

@@ -56,6 +56,11 @@ namespace LeadManagement.Desktop.ViewModels
             OpenAssignClientModalCommand = new RelayCommand(ExecuteOpenAssignClientModal);
             CloseAssignClientModalCommand = new RelayCommand(() => IsAssignClientModalOpen = false);
             ConfirmAssignClientCommand = new RelayCommand(async () => await ExecuteConfirmAssignClientAsync(), () => !IsAssigning && SelectedTargetClient != null);
+            SaveDraftFromAssignModalCommand = new RelayCommand(async () => await ExecuteSaveDraftFromAssignModalAsync(), () => !IsAssigning && !IsSavingDraft && _pendingAssignDraft == null);
+            OpenDraftsModalCommand = new RelayCommand(async () => await ExecuteOpenDraftsModalAsync());
+            CloseDraftsModalCommand = new RelayCommand(() => IsDraftsModalOpen = false);
+            AssignDraftCommand = new RelayCommand<LeadDraftModel>(ExecuteAssignDraft);
+            DeleteDraftCommand = new RelayCommand<LeadDraftModel>(async d => await ExecuteDeleteDraftAsync(d));
             DismissBannerCommand = new RelayCommand(() => IsBannerVisible = false);
 
             // Pre-warm Zoom in background for instant click-to-dial
@@ -67,12 +72,12 @@ namespace LeadManagement.Desktop.ViewModels
 
         private async Task InitializeAsync()
         {
-            await Task.WhenAll(PopulateFilterListsAsync(), FetchLeadsPageAsync());
+            await Task.WhenAll(PopulateFilterListsAsync(), FetchLeadsPageAsync(), LoadDraftsAsync());
         }
 
         public async Task ReloadAllAsync()
         {
-            await Task.WhenAll(PopulateFilterListsAsync(), FetchLeadsPageAsync());
+            await Task.WhenAll(PopulateFilterListsAsync(), FetchLeadsPageAsync(), LoadDraftsAsync());
         }
 
         /// <summary>
@@ -209,6 +214,7 @@ namespace LeadManagement.Desktop.ViewModels
         // ─── Assign to Client Modal & Notification State ─────────────────────────
         private bool _isAssignClientModalOpen = false;
         private ClientModel? _selectedTargetClient;
+        private string _assignListName = string.Empty;
         private string _assignModalSummary = string.Empty;
         private bool _isAssigning = false;
         private string _assignErrorMessage = string.Empty;
@@ -232,6 +238,12 @@ namespace LeadManagement.Desktop.ViewModels
                     CommandManager.InvalidateRequerySuggested();
                 }
             }
+        }
+
+        public string AssignListName
+        {
+            get => _assignListName;
+            set => SetProperty(ref _assignListName, value);
         }
 
         public string AssignModalSummary
@@ -291,7 +303,72 @@ namespace LeadManagement.Desktop.ViewModels
         public ICommand OpenAssignClientModalCommand { get; }
         public ICommand CloseAssignClientModalCommand { get; }
         public ICommand ConfirmAssignClientCommand { get; }
+        public ICommand SaveDraftFromAssignModalCommand { get; }
+        public ICommand OpenDraftsModalCommand { get; }
+        public ICommand CloseDraftsModalCommand { get; }
+        public ICommand AssignDraftCommand { get; }
+        public ICommand DeleteDraftCommand { get; }
         public ICommand DismissBannerCommand { get; }
+
+        // ─── Drafts State ────────────────────────────────────────────────────────
+        public ObservableCollection<LeadDraftModel> SavedDrafts { get; } = new();
+
+        private LeadDraftModel? _pendingAssignDraft;
+        private bool _isSavingDraft = false;
+
+        private bool _isDraftsModalOpen = false;
+        private bool _isLoadingDrafts = false;
+        private string _draftsErrorMessage = string.Empty;
+
+        public bool CanSaveAsDraftFromAssignModal => _pendingAssignDraft == null;
+        public int DraftCount => SavedDrafts.Count;
+        public bool HasDrafts => SavedDrafts.Count > 0;
+        public bool HasNoDrafts => SavedDrafts.Count == 0 && !IsLoadingDrafts;
+        public string DraftsButtonText => DraftCount > 0 ? $"📋 Drafts ({DraftCount})" : "📋 Drafts";
+
+        public bool IsSavingDraft
+        {
+            get => _isSavingDraft;
+            set
+            {
+                if (SetProperty(ref _isSavingDraft, value))
+                {
+                    CommandManager.InvalidateRequerySuggested();
+                }
+            }
+        }
+
+        public bool IsDraftsModalOpen
+        {
+            get => _isDraftsModalOpen;
+            set => SetProperty(ref _isDraftsModalOpen, value);
+        }
+
+        public bool IsLoadingDrafts
+        {
+            get => _isLoadingDrafts;
+            set
+            {
+                if (SetProperty(ref _isLoadingDrafts, value))
+                {
+                    OnPropertyChanged(nameof(HasNoDrafts));
+                }
+            }
+        }
+
+        public string DraftsErrorMessage
+        {
+            get => _draftsErrorMessage;
+            set
+            {
+                if (SetProperty(ref _draftsErrorMessage, value))
+                {
+                    OnPropertyChanged(nameof(HasDraftsError));
+                }
+            }
+        }
+
+        public bool HasDraftsError => !string.IsNullOrEmpty(DraftsErrorMessage);
 
         // ─── Computed Properties ─────────────────────────────────────────────────
 
@@ -1120,13 +1197,17 @@ namespace LeadManagement.Desktop.ViewModels
                 return;
             }
 
+            _pendingAssignDraft = null;
+            OnPropertyChanged(nameof(CanSaveAsDraftFromAssignModal));
             AssignErrorMessage = string.Empty;
+            AssignListName = string.Empty;
             if (SelectedTargetClient == null)
             {
                 SelectedTargetClient = AvailableClients.FirstOrDefault();
             }
 
-            AssignModalSummary = HasActiveFilters
+            bool isFiltered = HasActiveFilters || (TotalCount > 0 && FilteredCount < TotalCount);
+            AssignModalSummary = isFiltered
                 ? $"Assign all {FilteredCount:N0} currently filtered lead(s) to the selected client."
                 : $"Assign all {TotalCount:N0} lead(s) in the database to the selected client.";
 
@@ -1141,21 +1222,58 @@ namespace LeadManagement.Desktop.ViewModels
                 return;
             }
 
+            var trimmedListName = (AssignListName ?? string.Empty).Trim();
+            if (string.IsNullOrWhiteSpace(trimmedListName))
+            {
+                AssignErrorMessage = "Please enter a name for this list.";
+                return;
+            }
+
+            if (trimmedListName.Length > 100)
+            {
+                AssignErrorMessage = "List name must be 100 characters or fewer.";
+                return;
+            }
+
             IsAssigning = true;
             AssignErrorMessage = string.Empty;
             try
             {
-                var queryReq = BuildQueryRequest(limit: 0, offset: 0);
-                var (ok, msg, count) = await ApiService.Instance.AssignLeadsToClientAsync(
-                    SelectedTargetClient.Id,
-                    leadIds: null,
-                    filters: queryReq);
+                bool ok;
+                string msg;
+                int count;
+
+                if (_pendingAssignDraft != null)
+                {
+                    (ok, msg, count) = await ApiService.Instance.AssignLeadDraftToClientAsync(
+                        _pendingAssignDraft.Id,
+                        SelectedTargetClient.Id,
+                        listName: trimmedListName);
+                }
+                else
+                {
+                    var queryReq = BuildQueryRequest(limit: 0, offset: 0);
+                    (ok, msg, count) = await ApiService.Instance.AssignLeadsToClientAsync(
+                        SelectedTargetClient.Id,
+                        leadIds: null,
+                        filters: queryReq,
+                        listName: trimmedListName);
+                }
 
                 if (ok)
                 {
+                    var wasDraft = _pendingAssignDraft != null;
+                    _pendingAssignDraft = null;
                     IsAssignClientModalOpen = false;
-                    ShowBanner($"Successfully assigned {count:N0} lead(s) to {SelectedTargetClient.FullName}!");
-                    await FetchLeadsPageAsync();
+                    ShowBanner($"Successfully assigned {count:N0} lead(s) to {SelectedTargetClient.FullName} ({trimmedListName})!");
+                    if (wasDraft)
+                    {
+                        await Task.WhenAll(FetchLeadsPageAsync(), LoadDraftsAsync());
+                    }
+                    else
+                    {
+                        await FetchLeadsPageAsync();
+                    }
                 }
                 else
                 {
@@ -1169,6 +1287,139 @@ namespace LeadManagement.Desktop.ViewModels
             finally
             {
                 IsAssigning = false;
+            }
+        }
+
+        // ─── Lead Drafts Actions ─────────────────────────────────────────────────
+
+        private async Task LoadDraftsAsync()
+        {
+            IsLoadingDrafts = true;
+            DraftsErrorMessage = string.Empty;
+            try
+            {
+                var (ok, msg, drafts) = await ApiService.Instance.GetLeadDraftsAsync();
+                if (ok)
+                {
+                    SavedDrafts.Clear();
+                    foreach (var d in drafts)
+                    {
+                        SavedDrafts.Add(d);
+                    }
+                    NotifyDraftCountProperties();
+                }
+                else
+                {
+                    DraftsErrorMessage = msg;
+                }
+            }
+            catch (Exception ex)
+            {
+                DraftsErrorMessage = ex.Message;
+            }
+            finally
+            {
+                IsLoadingDrafts = false;
+            }
+        }
+
+        private void NotifyDraftCountProperties()
+        {
+            OnPropertyChanged(nameof(DraftCount));
+            OnPropertyChanged(nameof(HasDrafts));
+            OnPropertyChanged(nameof(HasNoDrafts));
+            OnPropertyChanged(nameof(DraftsButtonText));
+        }
+
+        private async Task ExecuteSaveDraftFromAssignModalAsync()
+        {
+            var trimmedName = (AssignListName ?? string.Empty).Trim();
+            if (string.IsNullOrWhiteSpace(trimmedName))
+            {
+                AssignErrorMessage = "Please enter a name for this list to save as a draft.";
+                return;
+            }
+
+            if (trimmedName.Length > 100)
+            {
+                AssignErrorMessage = "List name must be 100 characters or fewer.";
+                return;
+            }
+
+            IsSavingDraft = true;
+            AssignErrorMessage = string.Empty;
+            try
+            {
+                var queryReq = BuildQueryRequest(limit: 0, offset: 0);
+                var (ok, msg, _) = await ApiService.Instance.SaveLeadDraftAsync(trimmedName, queryReq);
+                if (ok)
+                {
+                    IsAssignClientModalOpen = false;
+                    await LoadDraftsAsync();
+                    ShowBanner(msg);
+                }
+                else
+                {
+                    AssignErrorMessage = msg;
+                }
+            }
+            catch (Exception ex)
+            {
+                AssignErrorMessage = ex.Message;
+            }
+            finally
+            {
+                IsSavingDraft = false;
+            }
+        }
+
+        private async Task ExecuteOpenDraftsModalAsync()
+        {
+            IsDraftsModalOpen = true;
+            await LoadDraftsAsync();
+        }
+
+        private void ExecuteAssignDraft(LeadDraftModel? draft)
+        {
+            if (draft == null) return;
+
+            IsDraftsModalOpen = false;
+            _pendingAssignDraft = draft;
+            OnPropertyChanged(nameof(CanSaveAsDraftFromAssignModal));
+            AssignErrorMessage = string.Empty;
+            AssignListName = draft.DraftName;
+
+            if (SelectedTargetClient == null)
+            {
+                SelectedTargetClient = AvailableClients.FirstOrDefault();
+            }
+
+            AssignModalSummary = $"Assign {draft.TotalLeads:N0} lead(s) from draft \"{draft.DraftName}\" to the selected client.";
+            IsAssignClientModalOpen = true;
+        }
+
+        private async Task ExecuteDeleteDraftAsync(LeadDraftModel? draft)
+        {
+            if (draft == null) return;
+
+            var confirm = MessageBox.Show(
+                $"Delete draft \"{draft.DraftName}\" ({draft.FormattedLeadCount})?\n\nThis only removes the saved draft; leads in the masterlist are not affected.",
+                "Delete Draft",
+                MessageBoxButton.YesNo,
+                MessageBoxImage.Question);
+
+            if (confirm != MessageBoxResult.Yes) return;
+
+            var (ok, msg) = await ApiService.Instance.DeleteLeadDraftAsync(draft.Id);
+            if (ok)
+            {
+                SavedDrafts.Remove(draft);
+                NotifyDraftCountProperties();
+                ShowBanner($"Draft \"{draft.DraftName}\" deleted.");
+            }
+            else
+            {
+                DraftsErrorMessage = msg;
             }
         }
 

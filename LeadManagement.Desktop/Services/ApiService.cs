@@ -640,7 +640,8 @@ namespace LeadManagement.Desktop.Services
         public async Task<(bool Success, string Message, int AssignedCount)> AssignLeadsToClientAsync(
             int clientId,
             System.Collections.Generic.IEnumerable<int>? leadIds = null,
-            object? filters = null)
+            object? filters = null,
+            string? listName = null)
         {
             try
             {
@@ -648,7 +649,8 @@ namespace LeadManagement.Desktop.Services
                 {
                     client_id = clientId,
                     lead_ids = leadIds,
-                    filters = filters
+                    filters = filters,
+                    list_name = string.IsNullOrWhiteSpace(listName) ? null : listName.Trim()
                 };
                 var json = JsonSerializer.Serialize(payload);
                 var content = new StringContent(json, Encoding.UTF8, "application/json");
@@ -669,6 +671,96 @@ namespace LeadManagement.Desktop.Services
             }
             catch (HttpRequestException) { return (false, "Cannot connect to server. Please ensure XAMPP Apache & MySQL are running.", 0); }
             catch (Exception ex) { return (false, $"Error assigning leads: {ex.Message}", 0); }
+        }
+
+        /// <summary>Retrieves all saved lead drafts via GET /leads/drafts.</summary>
+        public async Task<(bool Success, string Message, System.Collections.Generic.List<LeadDraftModel> Drafts)> GetLeadDraftsAsync()
+        {
+            try
+            {
+                var response = await _httpClient.GetAsync("leads/drafts");
+                var body = await response.Content.ReadAsStringAsync();
+                var result = JsonSerializer.Deserialize<ApiResponse<System.Collections.Generic.List<LeadDraftModel>>>(body);
+                if (result == null) return (false, "Unable to parse server response.", new());
+                return (result.Success, result.Message, result.Data ?? new());
+            }
+            catch (HttpRequestException) { return (false, "Cannot connect to server. Please ensure XAMPP Apache & MySQL are running.", new()); }
+            catch (Exception ex) { return (false, $"Error loading drafts: {ex.Message}", new()); }
+        }
+
+        /// <summary>Saves the currently filtered leads into a named draft via POST /leads/drafts.</summary>
+        public async Task<(bool Success, string Message, LeadDraftModel? Draft)> SaveLeadDraftAsync(
+            string draftName,
+            object filters,
+            string? filterSummary = null)
+        {
+            try
+            {
+                var payload = new
+                {
+                    draft_name = draftName.Trim(),
+                    filter_summary = filterSummary,
+                    filters = filters
+                };
+                var json = JsonSerializer.Serialize(payload);
+                var content = new StringContent(json, Encoding.UTF8, "application/json");
+                var response = await _httpClient.PostAsync("leads/drafts", content);
+                var body = await response.Content.ReadAsStringAsync();
+                var result = JsonSerializer.Deserialize<ApiResponse<LeadDraftModel>>(body);
+                if (result == null) return (false, "Unable to parse server response.", null);
+                return (result.Success, result.Message, result.Data);
+            }
+            catch (HttpRequestException) { return (false, "Cannot connect to server. Please ensure XAMPP Apache & MySQL are running.", null); }
+            catch (Exception ex) { return (false, $"Error saving draft: {ex.Message}", null); }
+        }
+
+        /// <summary>Assigns all leads in a saved draft to a client via POST /leads/drafts/{id}/assign.</summary>
+        public async Task<(bool Success, string Message, int AssignedCount)> AssignLeadDraftToClientAsync(
+            int draftId,
+            int clientId,
+            string? listName = null)
+        {
+            try
+            {
+                var payload = new
+                {
+                    client_id = clientId,
+                    list_name = string.IsNullOrWhiteSpace(listName) ? null : listName.Trim()
+                };
+                var json = JsonSerializer.Serialize(payload);
+                var content = new StringContent(json, Encoding.UTF8, "application/json");
+                var response = await _httpClient.PostAsync($"leads/drafts/{draftId}/assign", content);
+                var body = await response.Content.ReadAsStringAsync();
+                var result = JsonSerializer.Deserialize<ApiResponse<JsonElement>>(body);
+                if (result == null) return (false, "Unable to parse server response.", 0);
+
+                int assignedCount = 0;
+                if (result.Data.ValueKind == JsonValueKind.Object &&
+                    result.Data.TryGetProperty("assigned_count", out var countProp) &&
+                    countProp.TryGetInt32(out var count))
+                {
+                    assignedCount = count;
+                }
+
+                return (result.Success, result.Message, assignedCount);
+            }
+            catch (HttpRequestException) { return (false, "Cannot connect to server. Please ensure XAMPP Apache & MySQL are running.", 0); }
+            catch (Exception ex) { return (false, $"Error assigning draft: {ex.Message}", 0); }
+        }
+
+        /// <summary>Deletes a saved draft via POST /leads/drafts/{id}/delete.</summary>
+        public async Task<(bool Success, string Message)> DeleteLeadDraftAsync(int draftId)
+        {
+            try
+            {
+                var response = await _httpClient.PostAsync($"leads/drafts/{draftId}/delete", new StringContent("{}", Encoding.UTF8, "application/json"));
+                var body = await response.Content.ReadAsStringAsync();
+                var result = JsonSerializer.Deserialize<ApiResponse<object>>(body);
+                if (result == null) return (false, "Unable to parse server response.");
+                return (result.Success, result.Message);
+            }
+            catch (HttpRequestException) { return (false, "Cannot connect to server. Please ensure XAMPP Apache & MySQL are running."); }
+            catch (Exception ex) { return (false, $"Error deleting draft: {ex.Message}"); }
         }
 
         /// <summary>Assigns agents to a client via POST /clients/{id}/assign.</summary>
@@ -756,6 +848,24 @@ namespace LeadManagement.Desktop.Services
             catch (OperationCanceledException) { return (false, "Operation cancelled by user.", null); }
             catch (HttpRequestException) { return (false, "Cannot connect to server. Please ensure XAMPP Apache & MySQL are running.", null); }
             catch (Exception ex) { return (false, $"Error fetching list leads: {ex.Message}", null); }
+        }
+
+        /// <summary>Renames an assigned client list via POST /clients/lists/{id}/rename.</summary>
+        public async Task<(bool Success, string Message)> RenameClientListAsync(int listId, string listName)
+        {
+            try
+            {
+                var payload = new { list_name = listName.Trim() };
+                var json = JsonSerializer.Serialize(payload);
+                var content = new StringContent(json, Encoding.UTF8, "application/json");
+                var response = await _httpClient.PostAsync($"clients/lists/{listId}/rename", content);
+                var responseBody = await response.Content.ReadAsStringAsync();
+                var result = JsonSerializer.Deserialize<ApiResponse<object>>(responseBody);
+                if (result == null) return (false, "Unable to parse server response.");
+                return (result.Success, result.Message);
+            }
+            catch (HttpRequestException) { return (false, "Cannot connect to server. Please ensure XAMPP Apache & MySQL are running."); }
+            catch (Exception ex) { return (false, $"Error renaming assigned list: {ex.Message}"); }
         }
 
         /// <summary>Removes an assigned client list and unassigns its leads via POST /clients/lists/delete.</summary>

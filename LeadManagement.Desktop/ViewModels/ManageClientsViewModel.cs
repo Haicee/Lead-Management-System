@@ -121,6 +121,9 @@ namespace LeadManagement.Desktop.ViewModels
             RefreshClientLeadsCommand = new RelayCommand<ClientModel>(async c => await LoadClientLeadsAsync(c));
             ViewClientListCommand   = new RelayCommand<ClientListModel>(async l => await ExecuteViewClientListAsync(l));
             ExportClientListCommand = new RelayCommand<ClientListModel>(async l => await ExecuteExportClientListAsync(l));
+            OpenRenameClientListCommand = new RelayCommand<ClientListModel>(ExecuteOpenRenameClientList);
+            CloseRenameListModalCommand = new RelayCommand(() => IsRenameListModalOpen = false);
+            ConfirmRenameListCommand = new RelayCommand(async () => await ExecuteConfirmRenameListAsync(), () => !IsRenamingList);
             DeleteClientListCommand = new RelayCommand<ClientListModel>(async l => await ExecuteDeleteClientListAsync(l));
             ClosePreviewCommand  = new RelayCommand(ExecuteClosePreview);
             DismissBannerCommand = new RelayCommand(ExecuteDismissBanner);
@@ -361,7 +364,58 @@ namespace LeadManagement.Desktop.ViewModels
         public ICommand RefreshClientLeadsCommand { get; }
         public ICommand ViewClientListCommand { get; }
         public ICommand ExportClientListCommand { get; }
+        public ICommand OpenRenameClientListCommand { get; }
+        public ICommand CloseRenameListModalCommand { get; }
+        public ICommand ConfirmRenameListCommand { get; }
         public ICommand DeleteClientListCommand { get; }
+
+        // ─── Rename Assigned List Modal State ───────────────────────────────────
+        private ClientListModel? _renamingList;
+        private bool _isRenameListModalOpen;
+        private string _renameListName = string.Empty;
+        private string _renameListSubtitle = string.Empty;
+        private string _renameListError = string.Empty;
+        private bool _isRenamingList;
+
+        public bool IsRenameListModalOpen
+        {
+            get => _isRenameListModalOpen;
+            set => SetProperty(ref _isRenameListModalOpen, value);
+        }
+
+        public string RenameListName
+        {
+            get => _renameListName;
+            set => SetProperty(ref _renameListName, value);
+        }
+
+        public string RenameListSubtitle
+        {
+            get => _renameListSubtitle;
+            set => SetProperty(ref _renameListSubtitle, value);
+        }
+
+        public string RenameListError
+        {
+            get => _renameListError;
+            set
+            {
+                if (SetProperty(ref _renameListError, value))
+                    OnPropertyChanged(nameof(HasRenameListError));
+            }
+        }
+
+        public bool HasRenameListError => !string.IsNullOrEmpty(RenameListError);
+
+        public bool IsRenamingList
+        {
+            get => _isRenamingList;
+            set
+            {
+                if (SetProperty(ref _isRenamingList, value))
+                    CommandManager.InvalidateRequerySuggested();
+            }
+        }
         public ICommand ClosePreviewCommand { get; }
         public ICommand DismissBannerCommand { get; }
         public ICommand CallLeadCommand { get; }
@@ -1641,6 +1695,66 @@ namespace LeadManagement.Desktop.ViewModels
             else
             {
                 ShowBanner($"Delete failed: {msg}", isError: true);
+            }
+        }
+
+        private void ExecuteOpenRenameClientList(ClientListModel? list)
+        {
+            if (list == null) return;
+
+            var clientDisplayName = !string.IsNullOrWhiteSpace(list.ClientName)
+                ? list.ClientName
+                : (Clients.FirstOrDefault(c => c.Id == list.ClientId)?.FullName ?? $"Client {list.ClientId}");
+
+            _renamingList = list;
+            RenameListError = string.Empty;
+            RenameListName = list.ListName;
+            RenameListSubtitle = $"Rename assigned list for {clientDisplayName} ({list.FormattedLeadCount}).";
+            IsRenameListModalOpen = true;
+        }
+
+        private async Task ExecuteConfirmRenameListAsync()
+        {
+            if (_renamingList == null) return;
+
+            var trimmedName = (RenameListName ?? string.Empty).Trim();
+            if (string.IsNullOrWhiteSpace(trimmedName))
+            {
+                RenameListError = "Please enter a name for this list.";
+                return;
+            }
+
+            if (trimmedName.Length > 100)
+            {
+                RenameListError = "List name must be 100 characters or fewer.";
+                return;
+            }
+
+            IsRenamingList = true;
+            RenameListError = string.Empty;
+            try
+            {
+                var (ok, msg) = await ApiService.Instance.RenameClientListAsync(_renamingList.Id, trimmedName);
+                if (ok)
+                {
+                    var oldName = _renamingList.ListName;
+                    IsRenameListModalOpen = false;
+                    _renamingList = null;
+                    ShowBanner($"✓ Renamed '{oldName}' to '{trimmedName}'.", isError: false);
+                    await LoadClientsAsync(preserveBanner: true);
+                }
+                else
+                {
+                    RenameListError = msg;
+                }
+            }
+            catch (Exception ex)
+            {
+                RenameListError = ex.Message;
+            }
+            finally
+            {
+                IsRenamingList = false;
             }
         }
 

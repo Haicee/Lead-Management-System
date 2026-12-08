@@ -936,10 +936,7 @@
                                             <TextBlock Text="{Binding FullName}" FontSize="15" FontWeight="SemiBold"
                                                        Foreground="{StaticResource TextPrimaryBrush}"
                                                        VerticalAlignment="Center"/>
-                                            <Border Background="#EFF6FF" BorderBrush="#BFDBFE" BorderThickness="1"
-                                                    CornerRadius="10" Padding="9,2" Margin="10,0,0,0" VerticalAlignment="Center">
-                                                 
-                                            </Border>
+                                             
  
                                              
 
@@ -1127,6 +1124,7 @@
                                                                     <ColumnDefinition Width="Auto"/> <!-- Icon -->
                                                                     <ColumnDefinition Width="*"/>    <!-- List Name + Date -->
                                                                     <ColumnDefinition Width="Auto"/> <!-- Leads Badge -->
+                                                                    <ColumnDefinition Width="Auto"/> <!-- Rename Button -->
                                                                     <ColumnDefinition Width="Auto"/> <!-- View Button -->
                                                                     <ColumnDefinition Width="Auto"/> <!-- Export Button -->
                                                                     <ColumnDefinition Width="Auto"/> <!-- Delete Button -->
@@ -1148,8 +1146,18 @@
                                                                                Foreground="#2563EB" FontWeight="SemiBold"/>
                                                                 </Border>
 
-                                                                <!-- View button -->
+                                                                <!-- Rename button -->
                                                                 <Button Grid.Column="3"
+                                                                        Command="{Binding DataContext.OpenRenameClientListCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                                                                        CommandParameter="{Binding}"
+                                                                        Style="{StaticResource SecondaryButtonStyle}"
+                                                                        Padding="10,6" Margin="0,0,8,0" FontSize="11.5"
+                                                                        ToolTip="Rename this assigned lead list">
+                                                                    <TextBlock Text="✏️ Rename"/>
+                                                                </Button>
+
+                                                                <!-- View button -->
+                                                                <Button Grid.Column="4"
                                                                         Command="{Binding DataContext.ViewClientListCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
                                                                         CommandParameter="{Binding}"
                                                                         Style="{StaticResource SecondaryButtonStyle}"
@@ -1159,7 +1167,7 @@
                                                                 </Button>
 
                                                                 <!-- Export button -->
-                                                                <Button Grid.Column="4"
+                                                                <Button Grid.Column="5"
                                                                         Command="{Binding DataContext.ExportClientListCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
                                                                         CommandParameter="{Binding}"
                                                                         Style="{StaticResource ExportButtonStyle}"
@@ -1169,7 +1177,7 @@
                                                                 </Button>
 
                                                                 <!-- Delete button -->
-                                                                <Button Grid.Column="5"
+                                                                <Button Grid.Column="6"
                                                                         Command="{Binding DataContext.DeleteClientListCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
                                                                         CommandParameter="{Binding}"
                                                                         Style="{StaticResource DangerButtonStyle}"
@@ -1280,6 +1288,92 @@
                     </ItemsControl.ItemTemplate>
                 </ItemsControl>
             </ScrollViewer>
+        </Grid>
+
+        <!-- ============================================================ -->
+        <!-- RENAME ASSIGNED LIST MODAL OVERLAY                           -->
+        <!-- ============================================================ -->
+        <Grid Background="#990F172A"
+              Margin="-24,-20,-24,-20"
+              Visibility="{Binding IsRenameListModalOpen, Converter={StaticResource BooleanToVisibilityConverter}}"
+              Panel.ZIndex="101">
+            <Border Background="White"
+                    CornerRadius="14"
+                    Width="440"
+                    HorizontalAlignment="Center"
+                    VerticalAlignment="Center"
+                    Padding="28,24"
+                    BorderBrush="{StaticResource BorderBrush}"
+                    BorderThickness="1">
+                <Border.Effect>
+                    <DropShadowEffect BlurRadius="32" ShadowDepth="6" Opacity="0.22" Color="#000000"/>
+                </Border.Effect>
+                <StackPanel>
+                    <Grid Margin="0,0,0,14">
+                        <StackPanel>
+                            <TextBlock Text="✏️ Rename Assigned List"
+                                       FontSize="17"
+                                       FontWeight="Bold"
+                                       Foreground="{StaticResource TextPrimaryBrush}"/>
+                            <TextBlock Text="{Binding RenameListSubtitle}"
+                                       FontSize="12"
+                                       Foreground="{StaticResource TextSecondaryBrush}"
+                                       TextWrapping="Wrap"
+                                       Margin="0,4,0,0"/>
+                        </StackPanel>
+                        <Button HorizontalAlignment="Right" VerticalAlignment="Top"
+                                Command="{Binding CloseRenameListModalCommand}"
+                                Background="Transparent" BorderThickness="0" Cursor="Hand" Padding="6">
+                            <TextBlock Text="✕" FontSize="14" Foreground="#94A3B8"/>
+                        </Button>
+                    </Grid>
+
+                    <Border Background="#FEF2F2" BorderBrush="#FECACA" BorderThickness="1"
+                            CornerRadius="8" Padding="12,8" Margin="0,0,0,12"
+                            Visibility="{Binding HasRenameListError, Converter={StaticResource BooleanToVisibilityConverter}}">
+                        <TextBlock Text="{Binding RenameListError}" Foreground="#DC2626" FontSize="12" TextWrapping="Wrap"/>
+                    </Border>
+
+                    <TextBlock Text="List Name" FontSize="12.5" FontWeight="SemiBold" Foreground="{StaticResource TextSecondaryBrush}" Margin="0,0,0,6"/>
+                    <TextBox Text="{Binding RenameListName, UpdateSourceTrigger=PropertyChanged}"
+                             Style="{StaticResource ModernTextBoxStyle}"
+                             MaxLength="100"
+                             Height="38"
+                             Padding="10,6"
+                             FontSize="13"
+                             Margin="0,0,0,20"/>
+
+                    <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="12"/>
+                            <ColumnDefinition Width="*"/>
+                        </Grid.ColumnDefinitions>
+                        <Button Grid.Column="0"
+                                Content="Cancel"
+                                Command="{Binding CloseRenameListModalCommand}"
+                                Style="{StaticResource SecondaryButtonStyle}"
+                                Padding="14,9"/>
+                        <Button Grid.Column="2"
+                                Command="{Binding ConfirmRenameListCommand}"
+                                Style="{StaticResource PrimaryButtonStyle}"
+                                Padding="14,9">
+                            <TextBlock>
+                                <TextBlock.Style>
+                                    <Style TargetType="TextBlock">
+                                        <Setter Property="Text" Value="✓ Save Name"/>
+                                        <Style.Triggers>
+                                            <DataTrigger Binding="{Binding IsRenamingList}" Value="True">
+                                                <Setter Property="Text" Value="Saving…"/>
+                                            </DataTrigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </TextBlock.Style>
+                            </TextBlock>
+                        </Button>
+                    </Grid>
+                </StackPanel>
+            </Border>
         </Grid>
     </Grid>
 
