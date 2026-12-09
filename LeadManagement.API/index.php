@@ -48,6 +48,19 @@ try {
         ], 'API is running');
     }
 
+    // Dashboard Routes
+    elseif (($path === 'dashboard/stats' || $path === 'dashboard') && $method === 'GET') {
+        require_once __DIR__ . '/controllers/DashboardController.php';
+        $controller = new DashboardController();
+        $controller->stats();
+    }
+
+    elseif (($path === 'activities' || $path === 'activities/log') && $method === 'POST') {
+        require_once __DIR__ . '/controllers/DashboardController.php';
+        $controller = new DashboardController();
+        $controller->logActivity($input);
+    }
+
     // Auth Routes
     elseif ($path === 'auth/login' && $method === 'POST') {
         require_once __DIR__ . '/controllers/AuthController.php';
@@ -74,6 +87,20 @@ try {
         $controller->store($input);
     }
 
+    elseif ((preg_match('#^users/(\d+)$#', $path, $matches) && ($method === 'PUT' || $method === 'POST')) || ($path === 'users/update' && $method === 'POST')) {
+        require_once __DIR__ . '/controllers/UserController.php';
+        $controller = new UserController();
+        $id = !empty($matches[1]) ? (int) $matches[1] : (int) ($input['id'] ?? 0);
+        $controller->update($id, $input);
+    }
+
+    elseif ((preg_match('#^users/(\d+)$#', $path, $matches) && $method === 'DELETE') || (preg_match('#^users/(\d+)/delete$#', $path, $matches) && $method === 'POST') || ($path === 'users/delete' && $method === 'POST')) {
+        require_once __DIR__ . '/controllers/UserController.php';
+        $controller = new UserController();
+        $id = !empty($matches[1]) ? (int) $matches[1] : (int) ($input['id'] ?? 0);
+        $controller->destroy($id);
+    }
+
     // Lead Routes
     elseif ($path === 'leads/import' && $method === 'POST') {
         require_once __DIR__ . '/controllers/LeadController.php';
@@ -97,6 +124,61 @@ try {
         require_once __DIR__ . '/controllers/LeadController.php';
         $controller = new LeadController();
         $controller->query($input);
+    }
+
+    elseif (($path === 'leads/assign' || $path === 'leads/assign-client') && $method === 'POST') {
+        require_once __DIR__ . '/controllers/LeadController.php';
+        $controller = new LeadController();
+        $controller->assignToClient($input);
+    }
+
+    elseif ($path === 'leads/drafts' && $method === 'GET') {
+        require_once __DIR__ . '/controllers/LeadController.php';
+        $controller = new LeadController();
+        $controller->getDrafts();
+    }
+
+    elseif ($path === 'leads/drafts' && $method === 'POST') {
+        require_once __DIR__ . '/controllers/LeadController.php';
+        $controller = new LeadController();
+        $controller->saveDraft($input);
+    }
+
+    elseif (preg_match('#^leads/drafts/(\d+)/assign$#', $path, $matches) && $method === 'POST') {
+        require_once __DIR__ . '/controllers/LeadController.php';
+        $controller = new LeadController();
+        $controller->assignDraftToClient((int)$matches[1], $input);
+    }
+
+    elseif ((preg_match('#^leads/drafts/(\d+)$#', $path, $matches) && $method === 'DELETE') || (preg_match('#^leads/drafts/(\d+)/delete$#', $path, $matches) && $method === 'POST')) {
+        require_once __DIR__ . '/controllers/LeadController.php';
+        $controller = new LeadController();
+        $controller->deleteDraft((int)$matches[1]);
+    }
+
+    elseif (preg_match('#^leads/(\d+)/history$#', $path, $matches) && $method === 'GET') {
+        require_once __DIR__ . '/controllers/LeadController.php';
+        $controller = new LeadController();
+        $controller->history((int)$matches[1]);
+    }
+
+    elseif (preg_match('#^leads/(\d+)/call-history/update$#', $path, $matches) && $method === 'POST') {
+        require_once __DIR__ . '/controllers/LeadController.php';
+        $controller = new LeadController();
+        $controller->updateCallHistory((int)$matches[1], $input);
+    }
+
+    elseif (preg_match('#^leads/(\d+)/call-history$#', $path, $matches) && $method === 'POST') {
+        require_once __DIR__ . '/controllers/LeadController.php';
+        $controller = new LeadController();
+        $controller->logCallHistory((int)$matches[1], $input);
+    }
+
+    elseif (($path === 'leads/update' && $method === 'POST') || (preg_match('#^leads/(\d+)$#', $path, $matches) && ($method === 'POST' || $method === 'PUT'))) {
+        require_once __DIR__ . '/controllers/LeadController.php';
+        $controller = new LeadController();
+        $leadId = isset($matches[1]) ? (int)$matches[1] : (int)($input['id'] ?? 0);
+        $controller->update($leadId, $input);
     }
 
     elseif ($path === 'leads' && $method === 'GET') {
@@ -139,6 +221,38 @@ try {
         $controller->store($input);
     }
 
+    elseif (preg_match('#^clients/(\d+)/leads$#', $path, $matches) && $method === 'GET') {
+        require_once __DIR__ . '/controllers/ClientController.php';
+        $controller = new ClientController();
+        $controller->clientLeads((int)$matches[1]);
+    }
+
+    elseif (preg_match('#^clients/lists/(\d+)/leads$#', $path, $matches) && $method === 'GET') {
+        require_once __DIR__ . '/controllers/ClientController.php';
+        $controller = new ClientController();
+        $controller->listLeads((int)$matches[1]);
+    }
+
+    elseif ((preg_match('#^clients/lists/(\d+)/rename$#', $path, $matches) && $method === 'POST') || (preg_match('#^clients/lists/(\d+)$#', $path, $matches) && $method === 'PUT')) {
+        require_once __DIR__ . '/controllers/ClientController.php';
+        $controller = new ClientController();
+        $controller->renameList((int)$matches[1], $input);
+    }
+
+    elseif ((preg_match('#^clients/lists/(\d+)$#', $path, $matches) && $method === 'DELETE') || ($path === 'clients/lists/delete' && $method === 'POST')) {
+        require_once __DIR__ . '/controllers/ClientController.php';
+        $controller = new ClientController();
+        $listId = isset($matches[1]) ? (int)$matches[1] : (int)($input['id'] ?? $input['list_id'] ?? 0);
+        $controller->deleteList($listId);
+    }
+
+    elseif (($path === 'clients/leads/update' && $method === 'POST') || (preg_match('#^clients/leads/(\d+)$#', $path, $matches) && ($method === 'POST' || $method === 'PUT'))) {
+        require_once __DIR__ . '/controllers/ClientController.php';
+        $controller = new ClientController();
+        $leadId = isset($matches[1]) ? (int)$matches[1] : (int)($input['id'] ?? 0);
+        $controller->updateLead($leadId, $input);
+    }
+
     elseif ((preg_match('#^clients/files/(\d+)/leads$#', $path, $matches) || preg_match('#^client-files/(\d+)/leads$#', $path, $matches)) && $method === 'GET') {
         require_once __DIR__ . '/controllers/ClientController.php';
         $controller = new ClientController();
@@ -171,6 +285,26 @@ try {
         $controller = new ClientController();
         $clientId = isset($matches[1]) ? (int)$matches[1] : (int)($input['client_id'] ?? 0);
         $controller->assignAgents($clientId, $input);
+    }
+
+    // Client Script Routes
+    elseif (preg_match('#^clients/(\d+)/script$#', $path, $matches)) {
+        require_once __DIR__ . '/controllers/ClientController.php';
+        $controller = new ClientController();
+        $clientId = (int)$matches[1];
+        if ($method === 'GET') {
+            $controller->getScript($clientId);
+        } elseif ($method === 'POST') {
+            $controller->saveScript($clientId, $input);
+        } elseif ($method === 'DELETE') {
+            $controller->deleteScript($clientId);
+        }
+    }
+
+    elseif (preg_match('#^clients/(\d+)/script/delete$#', $path, $matches) && $method === 'POST') {
+        require_once __DIR__ . '/controllers/ClientController.php';
+        $controller = new ClientController();
+        $controller->deleteScript((int)$matches[1]);
     }
 
     elseif ((preg_match('#^clients/(\d+)$#', $path, $matches) && $method === 'DELETE') || ($path === 'clients/delete' && $method === 'POST')) {

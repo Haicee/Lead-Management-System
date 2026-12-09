@@ -54,6 +54,51 @@ namespace LeadManagement.Desktop.Models
         public List<LeadModel> Leads { get; set; } = new();
     }
 
+    /// <summary>
+    /// Response data shape returned by GET /clients/{id}/leads.
+    /// </summary>
+    public class ClientLeadsData
+    {
+        [JsonPropertyName("client_id")]
+        public int ClientId { get; set; }
+
+        [JsonPropertyName("client_name")]
+        public string ClientName { get; set; } = string.Empty;
+
+        [JsonPropertyName("total")]
+        public int Total { get; set; }
+
+        [JsonPropertyName("leads")]
+        public List<LeadModel> Leads { get; set; } = new();
+    }
+
+    /// <summary>
+    /// Response data shape returned by GET /clients/lists/{id}/leads.
+    /// </summary>
+    public class ClientListLeadsData
+    {
+        [JsonPropertyName("list_id")]
+        public int ListId { get; set; }
+
+        [JsonPropertyName("client_id")]
+        public int ClientId { get; set; }
+
+        [JsonPropertyName("client_name")]
+        public string ClientName { get; set; } = string.Empty;
+
+        [JsonPropertyName("list_name")]
+        public string ListName { get; set; } = string.Empty;
+
+        [JsonPropertyName("created_at")]
+        public string CreatedAt { get; set; } = string.Empty;
+
+        [JsonPropertyName("total")]
+        public int Total { get; set; }
+
+        [JsonPropertyName("leads")]
+        public List<LeadModel> Leads { get; set; } = new();
+    }
+
     public class LeadQueryResultData
     {
         [JsonPropertyName("total")]
@@ -107,6 +152,12 @@ namespace LeadManagement.Desktop.Models
         [JsonPropertyName("industries")]
         public List<string>? Industries { get; set; }
 
+        [JsonPropertyName("sic_codes")]
+        public List<string>? SicCodes { get; set; }
+
+        [JsonPropertyName("sic_descriptions")]
+        public List<string>? SicDescriptions { get; set; }
+
         [JsonPropertyName("annual_sales")]
         public List<string>? AnnualSales { get; set; }
 
@@ -115,6 +166,21 @@ namespace LeadManagement.Desktop.Models
 
         [JsonPropertyName("naics_descriptions")]
         public List<string>? NaicsDescriptions { get; set; }
+
+        [JsonPropertyName("clients")]
+        public List<string>? Clients { get; set; }
+
+        [JsonPropertyName("agents")]
+        public List<string>? Agents { get; set; }
+    }
+
+    public class FilterClientItem
+    {
+        [JsonPropertyName("id")]
+        public int Id { get; set; }
+
+        [JsonPropertyName("name")]
+        public string Name { get; set; } = string.Empty;
     }
 
     public class LeadFiltersData
@@ -134,6 +200,12 @@ namespace LeadManagement.Desktop.Models
         [JsonPropertyName("industries")]
         public List<string> Industries { get; set; } = new();
 
+        [JsonPropertyName("sic_codes")]
+        public List<string> SicCodes { get; set; } = new();
+
+        [JsonPropertyName("sic_descriptions")]
+        public List<string> SicDescriptions { get; set; } = new();
+
         [JsonPropertyName("annual_sales")]
         public List<string> AnnualSales { get; set; } = new();
 
@@ -142,5 +214,11 @@ namespace LeadManagement.Desktop.Models
 
         [JsonPropertyName("naics_descriptions")]
         public List<string> NaicsDescriptions { get; set; } = new();
+
+        [JsonPropertyName("agents")]
+        public List<string> Agents { get; set; } = new();
+
+        [JsonPropertyName("clients")]
+        public List<FilterClientItem> Clients { get; set; } = new();
     }
 }

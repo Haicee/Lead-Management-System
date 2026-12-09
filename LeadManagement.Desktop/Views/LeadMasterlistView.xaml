@@ -4,11 +4,83 @@
              xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
              xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
              xmlns:viewmodels="clr-namespace:LeadManagement.Desktop.ViewModels"
+             xmlns:models="clr-namespace:LeadManagement.Desktop.Models"
              xmlns:controls="clr-namespace:LeadManagement.Desktop.Controls"
              mc:Ignorable="d" 
              d:DataContext="{d:DesignInstance Type=viewmodels:LeadMasterlistViewModel, IsDesignTimeCreatable=True}"
              d:DesignHeight="800" d:DesignWidth="1200"
              FontFamily="{StaticResource AppFontFamily}">
+
+    <UserControl.Resources>
+        <!-- Danger button style (inline, matches red delete pattern across the app) -->
+        <Style x:Key="DangerButtonStyle" TargetType="Button">
+            <Setter Property="FontFamily"   Value="{StaticResource AppFontFamily}"/>
+            <Setter Property="FontSize"     Value="12"/>
+            <Setter Property="FontWeight"   Value="SemiBold"/>
+            <Setter Property="Foreground"   Value="#DC2626"/>
+            <Setter Property="Background"   Value="#FEF2F2"/>
+            <Setter Property="BorderBrush"  Value="#FECACA"/>
+            <Setter Property="BorderThickness" Value="1"/>
+            <Setter Property="Padding"      Value="10,5"/>
+            <Setter Property="Cursor"       Value="Hand"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="bd"
+                                Background="{TemplateBinding Background}"
+                                BorderBrush="{TemplateBinding BorderBrush}"
+                                BorderThickness="{TemplateBinding BorderThickness}"
+                                CornerRadius="6"
+                                Padding="{TemplateBinding Padding}">
+                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="bd" Property="Background" Value="#FEE2E2"/>
+                                <Setter TargetName="bd" Property="BorderBrush" Value="#FCA5A5"/>
+                            </Trigger>
+                            <Trigger Property="IsPressed" Value="True">
+                                <Setter TargetName="bd" Property="Background" Value="#FECACA"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <!-- Zoom Call icon button style (Green dial button) -->
+        <Style x:Key="CallIconButtonStyle" TargetType="Button">
+            <Setter Property="Height" Value="28"/>
+            <Setter Property="Width" Value="28"/>
+            <Setter Property="Background" Value="#10B981"/>
+            <Setter Property="BorderBrush" Value="#059669"/>
+            <Setter Property="BorderThickness" Value="1"/>
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="ToolTip" Value="Call via Zoom Phone"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="bd"
+                                Background="{TemplateBinding Background}"
+                                BorderBrush="{TemplateBinding BorderBrush}"
+                                BorderThickness="{TemplateBinding BorderThickness}"
+                                CornerRadius="5">
+                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="bd" Property="Background" Value="#059669"/>
+                                <Setter TargetName="bd" Property="BorderBrush" Value="#047857"/>
+                            </Trigger>
+                            <Trigger Property="IsPressed" Value="True">
+                                <Setter TargetName="bd" Property="Background" Value="#047857"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+    </UserControl.Resources>
 
     <!-- FIXED VIEWPORT GRID: Row 0 Header/Filters, Row 1 Scrollable Table, Row 2 Inspection Footer -->
     <Grid Margin="24,20,24,20">
@@ -32,7 +104,7 @@
                 <!-- Title & Meta Badges -->
                 <StackPanel Grid.Column="0">
                     <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                        <TextBlock Text="Lead Masterlist" 
+                        <TextBlock Text="Masterlist" 
                                    FontSize="24" 
                                    FontWeight="Bold" 
                                    Foreground="{StaticResource TextPrimaryBrush}" 
@@ -55,21 +127,39 @@
                     <Button Content="⟳ Refresh" 
                             Command="{Binding RefreshCommand}" 
                             Style="{StaticResource SecondaryButtonStyle}" 
-                            Padding="14,8" 
+                            Padding="12,8" 
                             Margin="0,0,8,0"
                             ToolTip="Reload leads from database" />
+
+                    <!-- View Saved Drafts Modal -->
+                    <Button Content="{Binding DraftsButtonText}" 
+                            Command="{Binding OpenDraftsModalCommand}" 
+                            Style="{StaticResource SecondaryButtonStyle}" 
+                            Padding="12,8" 
+                            Margin="0,0,8,0"
+                            ToolTip="View saved drafts and assign them to a client" />
+
+                    <!-- Assign Filtered Leads to Client -->
+                    <Button Content="{Binding AssignToClientButtonText}" 
+                            Command="{Binding OpenAssignClientModalCommand}" 
+                            Style="{StaticResource PrimaryButtonStyle}"
+                            Background="#4F46E5"
+                            BorderBrush="#4338CA"
+                            Padding="12,8" 
+                            Margin="0,0,8,0"
+                            ToolTip="Assign currently filtered leads directly to a client" />
 
                     <Button Content="{Binding ExportFilteredButtonText}" 
                             Command="{Binding ExportFilteredCommand}" 
                             Style="{StaticResource PrimaryButtonStyle}"
-                            Padding="14,8" 
+                            Padding="12,8" 
                             Margin="0,0,8,0"
                             ToolTip="Export currently filtered leads to Excel (.xlsx)" />
 
                     <Button Content="{Binding ExportAllButtonText}" 
                             Command="{Binding ExportAllCommand}" 
                             Style="{StaticResource PrimaryButtonStyle}"
-                            Padding="14,8" 
+                            Padding="12,8" 
                             ToolTip="Export all leads in the master database to Excel (.xlsx)" />
                 </StackPanel>
             </Grid>
@@ -129,78 +219,94 @@
                                 ToolTip="Clear all search terms and reset all dropdown filters" />
                     </Grid>
 
-                    <!-- Row 2: Location & Status Filters (4 Columns) — Multi-Select Checkboxes -->
+                    <!-- Row 2: Client, Location & Sales Filters (5 Columns) — Multi-Select Checkboxes -->
                     <Grid Margin="0,0,0,8">
                         <Grid.ColumnDefinitions>
                             <ColumnDefinition Width="*" />
                             <ColumnDefinition Width="*" />
                             <ColumnDefinition Width="*" />
                             <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="*" />
                         </Grid.ColumnDefinitions>
 
-                        <!-- City (multi-select) -->
+                        <!-- Assigned Client (multi-select) -->
                         <controls:MultiSelectDropdown Grid.Column="0"
+                                  ItemsSource="{Binding ClientItems}"
+                                  HeaderText="Assigned Clients"
+                                  Margin="0,0,8,0"
+                                  ToolTip="Filter by Assigned Client or Unassigned" />
+
+                        <!-- City (multi-select) -->
+                        <controls:MultiSelectDropdown Grid.Column="1"
                                   ItemsSource="{Binding CityItems}"
-                                  HeaderText="All Cities"
+                                  HeaderText="Cities"
                                   Margin="0,0,8,0"
                                   ToolTip="Filter by City — select multiple cities" />
 
                         <!-- County (multi-select) -->
-                        <controls:MultiSelectDropdown Grid.Column="1"
+                        <controls:MultiSelectDropdown Grid.Column="2"
                                   ItemsSource="{Binding CountyItems}"
-                                  HeaderText="All Counties"
+                                  HeaderText="Counties"
                                   Margin="0,0,8,0"
                                   ToolTip="Filter by County — select multiple counties" />
 
                         <!-- State (multi-select) -->
-                        <controls:MultiSelectDropdown Grid.Column="2"
+                        <controls:MultiSelectDropdown Grid.Column="3"
                                   ItemsSource="{Binding StateItems}"
-                                  HeaderText="All States"
+                                  HeaderText="States"
                                   Margin="0,0,8,0"
                                   ToolTip="Filter by State — select multiple states" />
 
-                        <!-- Status (multi-select) -->
-                        <controls:MultiSelectDropdown Grid.Column="3"
-                                  ItemsSource="{Binding StatusItems}"
-                                  HeaderText="All Statuses"
-                                  ToolTip="Filter by Lead Status — select multiple statuses" />
+                        <!-- Annual Sales (multi-select) -->
+                        <controls:MultiSelectDropdown Grid.Column="4"
+                                  ItemsSource="{Binding AnnualSalesItems}"
+                                  HeaderText="Revenue"
+                                  ToolTip="Filter by Annual Sales Range — select multiple sales ranges" />
                     </Grid>
 
-                    <!-- Row 3: Demographics & Classification Filters (4 Columns) — Multi-Select Checkboxes -->
+                    <!-- Row 3: Agent, SIC & NAICS Filters (5 Columns) — Multi-Select Checkboxes -->
                     <Grid>
                         <Grid.ColumnDefinitions>
                             <ColumnDefinition Width="*" />
                             <ColumnDefinition Width="*" />
                             <ColumnDefinition Width="*" />
                             <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="*" />
                         </Grid.ColumnDefinitions>
 
-                        <!-- Industry / SIC Description (multi-select) -->
+                        <!-- Agent (multi-select) -->
                         <controls:MultiSelectDropdown Grid.Column="0"
-                                  ItemsSource="{Binding IndustryItems}"
-                                  HeaderText="All Industries"
+                                  ItemsSource="{Binding AgentFilterItems}"
+                                  HeaderText="Agents"
                                   Margin="0,0,8,0"
-                                  ToolTip="Filter by Industry (SIC Description) — select multiple" />
+                                  ToolTip="Filter by Assigned Agent or Unassigned" />
 
-                        <!-- Annual Sales (multi-select) -->
+                        <!-- SIC Code (multi-select) -->
                         <controls:MultiSelectDropdown Grid.Column="1"
-                                  ItemsSource="{Binding AnnualSalesItems}"
-                                  HeaderText="All Sales Ranges"
+                                  ItemsSource="{Binding SicCodeItems}"
+                                  HeaderText="SIC Codes"
                                   Margin="0,0,8,0"
-                                  ToolTip="Filter by Annual Sales Range — select multiple" />
+                                  ToolTip="Filter by SIC Code — select multiple SIC codes" />
+
+                        <!-- SIC Description (multi-select) -->
+                        <controls:MultiSelectDropdown Grid.Column="2"
+                                  ItemsSource="{Binding SicDescItems}"
+                                  HeaderText="SIC Descriptions"
+                                  Margin="0,0,8,0"
+                                  ToolTip="Filter by SIC Description — select multiple SIC descriptions" />
 
                         <!-- NAICS Code (multi-select) -->
-                        <controls:MultiSelectDropdown Grid.Column="2"
+                        <controls:MultiSelectDropdown Grid.Column="3"
                                   ItemsSource="{Binding NaicsCodeItems}"
-                                  HeaderText="All NAICS Codes"
+                                  HeaderText="NAICS Codes"
                                   Margin="0,0,8,0"
-                                  ToolTip="Filter by NAICS Code — select multiple" />
+                                  ToolTip="Filter by NAICS Code — select multiple NAICS codes" />
 
                         <!-- NAICS Description (multi-select) -->
-                        <controls:MultiSelectDropdown Grid.Column="3"
+                        <controls:MultiSelectDropdown Grid.Column="4"
                                   ItemsSource="{Binding NaicsDescItems}"
-                                  HeaderText="All NAICS Descriptions"
-                                  ToolTip="Filter by NAICS Description — select multiple" />
+                                  HeaderText="NAICS Descriptions"
+                                  ToolTip="Filter by NAICS Description — select multiple NAICS descriptions" />
                     </Grid>
                 </StackPanel>
             </Border>
@@ -224,55 +330,103 @@
                           ClipboardCopyMode="ExcludeHeader"
                           VerticalScrollBarVisibility="Auto"
                           HorizontalScrollBarVisibility="Auto"
-                          Sorting="OnDataGridSorting">
+                          SelectionChanged="DataGrid_SelectionChanged">
                 <DataGrid.Columns>
 
-                    <!-- Status Column (Retained & Highlighted) -->
-                    <DataGridTemplateColumn Header="STATUS" Width="120" CanUserSort="True" SortMemberPath="Status">
+                    <!-- 0. PROFILE Button (Very Left First Column) -->
+                    <DataGridTemplateColumn Header="PROFILE" Width="73" CanUserSort="False">
                         <DataGridTemplateColumn.CellTemplate>
                             <DataTemplate>
-                                <Border CornerRadius="12" Padding="10,4" BorderThickness="1" HorizontalAlignment="Left" VerticalAlignment="Center">
-                                    <Border.Style>
-                                        <Style TargetType="Border">
-                                            <Setter Property="Background" Value="#EFF6FF" />
-                                            <Setter Property="BorderBrush" Value="#BFDBFE" />
-                                            <Style.Triggers>
-                                                <DataTrigger Binding="{Binding Status}" Value="Qualified">
-                                                    <Setter Property="Background" Value="#ECFDF5" />
-                                                    <Setter Property="BorderBrush" Value="#A7F3D0" />
-                                                </DataTrigger>
-                                                <DataTrigger Binding="{Binding Status}" Value="Follow-up">
-                                                    <Setter Property="Background" Value="#FFFBEB" />
-                                                    <Setter Property="BorderBrush" Value="#FDE68A" />
-                                                </DataTrigger>
-                                                <DataTrigger Binding="{Binding Status}" Value="Contacted">
-                                                    <Setter Property="Background" Value="#F5F3FF" />
-                                                    <Setter Property="BorderBrush" Value="#DDD6FE" />
-                                                </DataTrigger>
-                                            </Style.Triggers>
-                                        </Style>
-                                    </Border.Style>
-                                    <TextBox Text="{Binding Status, Mode=OneWay}" 
-                                             FontSize="11" 
-                                             FontWeight="SemiBold">
-                                        <TextBox.Style>
-                                            <Style TargetType="TextBox" BasedOn="{StaticResource SelectableTextStyle}">
-                                                <Setter Property="Foreground" Value="#1D4ED8" />
-                                                <Style.Triggers>
-                                                    <DataTrigger Binding="{Binding Status}" Value="Qualified">
-                                                        <Setter Property="Foreground" Value="#047857" />
-                                                    </DataTrigger>
-                                                    <DataTrigger Binding="{Binding Status}" Value="Follow-up">
-                                                        <Setter Property="Foreground" Value="#B45309" />
-                                                    </DataTrigger>
-                                                    <DataTrigger Binding="{Binding Status}" Value="Contacted">
-                                                        <Setter Property="Foreground" Value="#6D28D9" />
-                                                    </DataTrigger>
-                                                </Style.Triggers>
-                                            </Style>
-                                        </TextBox.Style>
-                                    </TextBox>
+                                <Button Command="{Binding DataContext.OpenLeadProfileCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                                        CommandParameter="{Binding}"
+                                        Style="{StaticResource SecondaryButtonStyle}"
+                                        Height="28" Width="36" Padding="0"
+                                        HorizontalAlignment="Center" VerticalAlignment="Center"
+                                        ToolTip="Open lead profile, edit all fields &amp; view call history">
+                                    <TextBlock Text="👤" FontSize="13" VerticalAlignment="Center" HorizontalAlignment="Center"/>
+                                </Button>
+                            </DataTemplate>
+                        </DataGridTemplateColumn.CellTemplate>
+                    </DataGridTemplateColumn>
+
+                    <!-- 5. # OF CALL (Auto-incremented on Dial) -->
+                    <DataGridTemplateColumn Header="# OF CALL" Width="95" CanUserSort="True" SortMemberPath="CallCount">
+                        <DataGridTemplateColumn.CellTemplate>
+                            <DataTemplate>
+                                <Border Background="#F1F5F9" BorderBrush="#CBD5E1" BorderThickness="1" CornerRadius="5"
+                                        Height="28" Width="48" HorizontalAlignment="Center" VerticalAlignment="Center">
+                                    <TextBlock Text="{Binding CallCount}" 
+                                               FontWeight="Bold" FontSize="12" Foreground="#0F172A"
+                                               HorizontalAlignment="Center" VerticalAlignment="Center"
+                                               ToolTip="Total calls dialed to this lead (auto-increments upon calling)"/>
                                 </Border>
+                            </DataTemplate>
+                        </DataGridTemplateColumn.CellTemplate>
+                    </DataGridTemplateColumn>
+
+                    <!-- 6. CELL NUMBER (Read-only display with Zoom Phone Call Button) -->
+                    <DataGridTemplateColumn Header="CELL NUMBER" Width="160" CanUserSort="True" SortMemberPath="CellNumber">
+                        <DataGridTemplateColumn.CellTemplate>
+                            <DataTemplate>
+                                <Grid VerticalAlignment="Center">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="Auto"/>
+                                        <ColumnDefinition Width="*"/>
+                                    </Grid.ColumnDefinitions>
+
+                                    <!-- Call Button: Dials number in Zoom & increments # of call -->
+                                    <Button Grid.Column="0"
+                                            Command="{Binding DataContext.CallLeadCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                                            CommandParameter="{Binding}"
+                                            Style="{StaticResource CallIconButtonStyle}"
+                                            Margin="0,0,8,0"
+                                            ToolTip="Call this number via Zoom Phone (auto-increments # OF CALL)">
+                                        <Path Data="M3.654 1.328a.678.678 0 0 0-1.015-.063L1.605 2.3c-.483.484-.661 1.169-.45 1.77a17.6 17.6 0 0 0 4.168 6.608 17.6 17.6 0 0 0 6.608 4.168c.601.211 1.286.033 1.77-.45l1.034-1.034a.678.678 0 0 0-.063-1.015l-2.307-1.794a.68.68 0 0 0-.58-.122l-2.19.547a1.75 1.75 0 0 1-1.657-.459L5.482 8.062a1.75 1.75 0 0 1-.46-1.657l.548-2.19a.68.68 0 0 0-.122-.58z"
+                                              Fill="White" Stretch="Uniform" Width="12" Height="12"/>
+                                    </Button>
+
+                                    <!-- Cell Number (Read-only selectable text) -->
+                                    <TextBox Grid.Column="1"
+                                             Text="{Binding CellNumber, Mode=OneWay}"
+                                             Style="{StaticResource SelectableTextStyle}"
+                                             FontSize="12"
+                                             VerticalAlignment="Center"
+                                             ToolTip="{Binding CellNumber}"/>
+                                </Grid>
+                            </DataTemplate>
+                        </DataGridTemplateColumn.CellTemplate>
+                    </DataGridTemplateColumn>
+
+                    <!-- 7. ASSIGNED CLIENT Column (Supports multiple clients with +1 / +N badge) -->
+                    <DataGridTemplateColumn Header="ASSIGNED CLIENT" Width="175" CanUserSort="True" SortMemberPath="ClientName">
+                        <DataGridTemplateColumn.CellTemplate>
+                            <DataTemplate>
+                                <StackPanel Orientation="Horizontal" VerticalAlignment="Center" ToolTip="{Binding AssignedClientsTooltip}">
+                                    <Border CornerRadius="6" Padding="8,3" Background="#F1F5F9" BorderBrush="#E2E8F0" BorderThickness="1" VerticalAlignment="Center">
+                                        <TextBlock FontSize="11.5" FontWeight="SemiBold" MaxWidth="115" TextTrimming="CharacterEllipsis">
+                                            <TextBlock.Style>
+                                                <Style TargetType="TextBlock">
+                                                    <Setter Property="Text" Value="{Binding PrimaryClientName}"/>
+                                                    <Setter Property="Foreground" Value="#0F172A"/>
+                                                    <Style.Triggers>
+                                                        <DataTrigger Binding="{Binding HasAssignedClient}" Value="False">
+                                                            <Setter Property="Text" Value="— Unassigned —"/>
+                                                            <Setter Property="Foreground" Value="#94A3B8"/>
+                                                            <Setter Property="FontStyle" Value="Italic"/>
+                                                        </DataTrigger>
+                                                    </Style.Triggers>
+                                                </Style>
+                                            </TextBlock.Style>
+                                        </TextBlock>
+                                    </Border>
+                                    <Border CornerRadius="10" Padding="6,2" Margin="4,0,0,0"
+                                            Background="#EEF2FF" BorderBrush="#C7D2FE" BorderThickness="1"
+                                            VerticalAlignment="Center"
+                                            Visibility="{Binding HasExtraClients, Converter={StaticResource BooleanToVisibilityConverter}}">
+                                        <TextBlock Text="{Binding ExtraClientsBadgeText}"
+                                                   FontSize="10.5" FontWeight="Bold" Foreground="#4338CA"/>
+                                    </Border>
+                                </StackPanel>
                             </DataTemplate>
                         </DataGridTemplateColumn.CellTemplate>
                     </DataGridTemplateColumn>
@@ -344,18 +498,13 @@
                         </DataGridTemplateColumn.CellTemplate>
                     </DataGridTemplateColumn>
 
-                    <!-- Column G: Cell Number -->
-                    <DataGridTemplateColumn Header="CELL NUMBER" Width="140" CanUserSort="True" SortMemberPath="CellNumber">
+                    <!-- Column G: Email -->
+                    <DataGridTemplateColumn Header="EMAIL" Width="170" CanUserSort="True" SortMemberPath="Email">
                         <DataGridTemplateColumn.CellTemplate>
                             <DataTemplate>
-                                <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                                    <TextBlock Text="📞 " FontSize="10" Foreground="#64748B" VerticalAlignment="Center" />
-                                    <TextBox Text="{Binding FormattedPhone, Mode=OneWay}" 
-                                             Style="{StaticResource SelectableTextStyle}"
-                                             FontFamily="Consolas, Segoe UI" 
-                                             FontSize="12" 
-                                             VerticalAlignment="Center" />
-                                </StackPanel>
+                                <TextBox Text="{Binding Email, Mode=TwoWay, UpdateSourceTrigger=LostFocus}" 
+                                         Style="{StaticResource SelectableTextStyle}" 
+                                         VerticalAlignment="Center" />
                             </DataTemplate>
                         </DataGridTemplateColumn.CellTemplate>
                     </DataGridTemplateColumn>
@@ -631,6 +780,701 @@
             </StackPanel>
         </Grid>
     </Border>
+
+        <!-- ======================================================== -->
+        <!-- MODAL OVERLAY: Lead Profile & Call/Client History        -->
+        <!-- ======================================================== -->
+        <Grid Grid.Row="0"
+              Grid.Column="0"
+              Grid.RowSpan="3"
+              Grid.ColumnSpan="3"
+              Background="#990F172A"
+              Margin="-24,-20,-24,-20"
+              HorizontalAlignment="Stretch"
+              VerticalAlignment="Stretch"
+              Visibility="{Binding IsLeadProfileModalOpen, Converter={StaticResource BooleanToVisibilityConverter}}"
+              Panel.ZIndex="9997">
+            <Border Background="White"
+                    CornerRadius="14"
+                    Width="920"
+                    MaxHeight="780"
+                    HorizontalAlignment="Center"
+                    VerticalAlignment="Center"
+                    BorderBrush="{StaticResource BorderBrush}"
+                    BorderThickness="1">
+                <Border.Effect>
+                    <DropShadowEffect BlurRadius="36" ShadowDepth="6" Opacity="0.25" Color="#000000" />
+                </Border.Effect>
+                <Grid>
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="*" />
+                        <RowDefinition Height="Auto" />
+                    </Grid.RowDefinitions>
+
+                    <!-- Modal Header -->
+                    <Border Grid.Row="0" Background="#F8FAFC" BorderBrush="#E2E8F0" BorderThickness="0,0,0,1" CornerRadius="14,14,0,0" Padding="24,16">
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+                            <StackPanel Grid.Column="0">
+                                <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                    <TextBlock Text="{Binding ProfileBusinessName}" FontSize="18" FontWeight="Bold" Foreground="{StaticResource TextPrimaryBrush}" VerticalAlignment="Center" />
+                                </StackPanel>
+                                <TextBlock Text="Edit any lead details below or review call &amp; multi-client assignment history."
+                                           FontSize="12" Foreground="{StaticResource TextSecondaryBrush}" Margin="0,3,0,0" />
+                            </StackPanel>
+                            <Button Grid.Column="1" Command="{Binding CloseLeadProfileCommand}"
+                                    Background="Transparent" BorderThickness="0" Cursor="Hand" Padding="6" VerticalAlignment="Top">
+                                <TextBlock Text="✕" FontSize="15" Foreground="#64748B" />
+                            </Button>
+                        </Grid>
+                    </Border>
+
+                    <!-- Scrollable Body: Editable Fields + History List -->
+                    <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto" Padding="24,18">
+                        <StackPanel>
+                            <!-- Assigned Clients Chips -->
+                            <Border Background="#F8FAFC" BorderBrush="#E2E8F0" BorderThickness="1" CornerRadius="8" Padding="14,10" Margin="0,0,0,16">
+                                <StackPanel>
+                                    <TextBlock Text="ASSIGNED CLIENTS" FontSize="10.5" FontWeight="Bold" Foreground="#64748B" Margin="0,0,0,6" />
+                                    <ItemsControl ItemsSource="{Binding ProfileAssignedClients}"
+                                                  Visibility="{Binding HasProfileAssignedClients, Converter={StaticResource BooleanToVisibilityConverter}}">
+                                        <ItemsControl.ItemsPanel>
+                                            <ItemsPanelTemplate>
+                                                <WrapPanel Orientation="Horizontal" />
+                                            </ItemsPanelTemplate>
+                                        </ItemsControl.ItemsPanel>
+                                        <ItemsControl.ItemTemplate>
+                                            <DataTemplate>
+                                                <Border Background="#EEF2FF" BorderBrush="#C7D2FE" BorderThickness="1" CornerRadius="6" Padding="8,4" Margin="0,0,6,4">
+                                                    <TextBlock Text="{Binding FullName}" FontSize="11.5" FontWeight="SemiBold" Foreground="#3730A3" />
+                                                </Border>
+                                            </DataTemplate>
+                                        </ItemsControl.ItemTemplate>
+                                    </ItemsControl>
+                                    <TextBlock Text="Not assigned to any client yet." FontSize="12" Foreground="#94A3B8" FontStyle="Italic">
+                                        <TextBlock.Style>
+                                            <Style TargetType="TextBlock">
+                                                <Setter Property="Visibility" Value="Collapsed" />
+                                                <Style.Triggers>
+                                                    <DataTrigger Binding="{Binding HasProfileAssignedClients}" Value="False">
+                                                        <Setter Property="Visibility" Value="Visible" />
+                                                    </DataTrigger>
+                                                </Style.Triggers>
+                                            </Style>
+                                        </TextBlock.Style>
+                                    </TextBlock>
+                                </StackPanel>
+                            </Border>
+
+                            <!-- Editable Lead Details Grid (3 Columns) -->
+                            <TextBlock Text="LEAD DETAILS (EDITABLE)" FontSize="11" FontWeight="Bold" Foreground="#64748B" Margin="0,0,0,10" />
+                            <Grid Margin="0,0,0,12">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="12" />
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="12" />
+                                    <ColumnDefinition Width="*" />
+                                </Grid.ColumnDefinitions>
+                                <Grid.RowDefinitions>
+                                    <RowDefinition Height="Auto" />
+                                    <RowDefinition Height="Auto" />
+                                    <RowDefinition Height="Auto" />
+                                    <RowDefinition Height="Auto" />
+                                    <RowDefinition Height="Auto" />
+                                    <RowDefinition Height="Auto" />
+                                    <RowDefinition Height="Auto" />
+                                    <RowDefinition Height="Auto" />
+                                </Grid.RowDefinitions>
+
+                                <!-- Row 0: Business Name, Contact Name, Title -->
+                                <StackPanel Grid.Row="0" Grid.Column="0" Margin="0,0,0,10">
+                                    <TextBlock Text="Business Name" FontSize="11" FontWeight="SemiBold" Foreground="#475569" Margin="0,0,0,4" />
+                                    <TextBox Text="{Binding ProfileBusinessName, UpdateSourceTrigger=PropertyChanged}" Style="{StaticResource ModernTextBoxStyle}" Height="36" Padding="10,6" FontSize="13" />
+                                </StackPanel>
+                                <StackPanel Grid.Row="0" Grid.Column="2" Margin="0,0,0,10">
+                                    <TextBlock Text="Contact Name" FontSize="11" FontWeight="SemiBold" Foreground="#475569" Margin="0,0,0,4" />
+                                    <TextBox Text="{Binding ProfileContactName, UpdateSourceTrigger=PropertyChanged}" Style="{StaticResource ModernTextBoxStyle}" Height="36" Padding="10,6" FontSize="13" />
+                                </StackPanel>
+                                <StackPanel Grid.Row="0" Grid.Column="4" Margin="0,0,0,10">
+                                    <TextBlock Text="Title" FontSize="11" FontWeight="SemiBold" Foreground="#475569" Margin="0,0,0,4" />
+                                    <TextBox Text="{Binding ProfileTitle, UpdateSourceTrigger=PropertyChanged}" Style="{StaticResource ModernTextBoxStyle}" Height="36" Padding="10,6" FontSize="13" />
+                                </StackPanel>
+
+                                <!-- Row 1: Cell Number, Email, Fax -->
+                                <StackPanel Grid.Row="1" Grid.Column="0" Margin="0,0,0,10">
+                                    <TextBlock Text="Cell Number" FontSize="11" FontWeight="SemiBold" Foreground="#475569" Margin="0,0,0,4" />
+                                    <TextBox Text="{Binding ProfileCellNumber, UpdateSourceTrigger=PropertyChanged}" Style="{StaticResource ModernTextBoxStyle}" Height="36" Padding="10,6" FontSize="13" />
+                                </StackPanel>
+                                <StackPanel Grid.Row="1" Grid.Column="2" Margin="0,0,0,10">
+                                    <TextBlock Text="Email" FontSize="11" FontWeight="SemiBold" Foreground="#475569" Margin="0,0,0,4" />
+                                    <TextBox Text="{Binding ProfileEmail, UpdateSourceTrigger=PropertyChanged}" Style="{StaticResource ModernTextBoxStyle}" Height="36" Padding="10,6" FontSize="13" />
+                                </StackPanel>
+                                <StackPanel Grid.Row="1" Grid.Column="4" Margin="0,0,0,10">
+                                    <TextBlock Text="Fax" FontSize="11" FontWeight="SemiBold" Foreground="#475569" Margin="0,0,0,4" />
+                                    <TextBox Text="{Binding ProfileFax, UpdateSourceTrigger=PropertyChanged}" Style="{StaticResource ModernTextBoxStyle}" Height="36" Padding="10,6" FontSize="13" />
+                                </StackPanel>
+
+                                <!-- Row 2: Website, Call Date, Call Count -->
+                                <StackPanel Grid.Row="2" Grid.Column="0" Margin="0,0,0,10">
+                                    <TextBlock Text="Website" FontSize="11" FontWeight="SemiBold" Foreground="#475569" Margin="0,0,0,4" />
+                                    <TextBox Text="{Binding ProfileWebsite, UpdateSourceTrigger=PropertyChanged}" Style="{StaticResource ModernTextBoxStyle}" Height="36" Padding="10,6" FontSize="13" />
+                                </StackPanel>
+                                <StackPanel Grid.Row="2" Grid.Column="2" Margin="0,0,0,10">
+                                    <TextBlock Text="Call Date" FontSize="11" FontWeight="SemiBold" Foreground="#475569" Margin="0,0,0,4" />
+                                    <DatePicker SelectedDate="{Binding ProfileSelectedDate, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" Height="36" VerticalContentAlignment="Center" BorderBrush="#CBD5E1" Background="White" />
+                                </StackPanel>
+                                <StackPanel Grid.Row="2" Grid.Column="4" Margin="0,0,0,10">
+                                    <TextBlock Text="# of Calls" FontSize="11" FontWeight="SemiBold" Foreground="#475569" Margin="0,0,0,4" />
+                                    <TextBox Text="{Binding ProfileCallCount, UpdateSourceTrigger=PropertyChanged}" Style="{StaticResource ModernTextBoxStyle}" Height="36" Padding="10,6" FontSize="13" />
+                                </StackPanel>
+
+                                <!-- Row 3: Call Disposition, Assigned Agent, Annual Sales -->
+                                <StackPanel Grid.Row="3" Grid.Column="0" Margin="0,0,0,10">
+                                    <TextBlock Text="Call Disposition" FontSize="11" FontWeight="SemiBold" Foreground="#475569" Margin="0,0,0,4" />
+                                    <ComboBox ItemsSource="{Binding Source={x:Static models:CallDispositionHelper.Dispositions}}"
+                                              SelectedValue="{Binding ProfileCallDisposition, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                                              SelectedValuePath="Name" DisplayMemberPath="Name"
+                                              Height="36" BorderBrush="#CBD5E1" Background="White" />
+                                </StackPanel>
+                                <StackPanel Grid.Row="3" Grid.Column="2" Margin="0,0,0,10">
+                                    <TextBlock Text="Assigned Agent" FontSize="11" FontWeight="SemiBold" Foreground="#475569" Margin="0,0,0,4" />
+                                    <ComboBox ItemsSource="{Binding AllAgentOptions}"
+                                              SelectedItem="{Binding ProfileAssignedAgent, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                                              Height="36" BorderBrush="#CBD5E1" Background="White" />
+                                </StackPanel>
+                                <StackPanel Grid.Row="3" Grid.Column="4" Margin="0,0,0,10">
+                                    <TextBlock Text="Annual Sales" FontSize="11" FontWeight="SemiBold" Foreground="#475569" Margin="0,0,0,4" />
+                                    <TextBox Text="{Binding ProfileAnnualSales, UpdateSourceTrigger=PropertyChanged}" Style="{StaticResource ModernTextBoxStyle}" Height="36" Padding="10,6" FontSize="13" />
+                                </StackPanel>
+
+                                <!-- Row 4: Address, City, County -->
+                                <StackPanel Grid.Row="4" Grid.Column="0" Margin="0,0,0,10">
+                                    <TextBlock Text="Address" FontSize="11" FontWeight="SemiBold" Foreground="#475569" Margin="0,0,0,4" />
+                                    <TextBox Text="{Binding ProfileAddress, UpdateSourceTrigger=PropertyChanged}" Style="{StaticResource ModernTextBoxStyle}" Height="36" Padding="10,6" FontSize="13" />
+                                </StackPanel>
+                                <StackPanel Grid.Row="4" Grid.Column="2" Margin="0,0,0,10">
+                                    <TextBlock Text="City" FontSize="11" FontWeight="SemiBold" Foreground="#475569" Margin="0,0,0,4" />
+                                    <TextBox Text="{Binding ProfileCity, UpdateSourceTrigger=PropertyChanged}" Style="{StaticResource ModernTextBoxStyle}" Height="36" Padding="10,6" FontSize="13" />
+                                </StackPanel>
+                                <StackPanel Grid.Row="4" Grid.Column="4" Margin="0,0,0,10">
+                                    <TextBlock Text="County" FontSize="11" FontWeight="SemiBold" Foreground="#475569" Margin="0,0,0,4" />
+                                    <TextBox Text="{Binding ProfileCounty, UpdateSourceTrigger=PropertyChanged}" Style="{StaticResource ModernTextBoxStyle}" Height="36" Padding="10,6" FontSize="13" />
+                                </StackPanel>
+
+                                <!-- Row 5: State, Zip Code, Number of Employees -->
+                                <StackPanel Grid.Row="5" Grid.Column="0" Margin="0,0,0,10">
+                                    <TextBlock Text="State" FontSize="11" FontWeight="SemiBold" Foreground="#475569" Margin="0,0,0,4" />
+                                    <TextBox Text="{Binding ProfileState, UpdateSourceTrigger=PropertyChanged}" Style="{StaticResource ModernTextBoxStyle}" Height="36" Padding="10,6" FontSize="13" />
+                                </StackPanel>
+                                <StackPanel Grid.Row="5" Grid.Column="2" Margin="0,0,0,10">
+                                    <TextBlock Text="Zip Code" FontSize="11" FontWeight="SemiBold" Foreground="#475569" Margin="0,0,0,4" />
+                                    <TextBox Text="{Binding ProfileZipCode, UpdateSourceTrigger=PropertyChanged}" Style="{StaticResource ModernTextBoxStyle}" Height="36" Padding="10,6" FontSize="13" />
+                                </StackPanel>
+                                <StackPanel Grid.Row="5" Grid.Column="4" Margin="0,0,0,10">
+                                    <TextBlock Text="Number of Employees" FontSize="11" FontWeight="SemiBold" Foreground="#475569" Margin="0,0,0,4" />
+                                    <TextBox Text="{Binding ProfileNumberOfEmployees, UpdateSourceTrigger=PropertyChanged}" Style="{StaticResource ModernTextBoxStyle}" Height="36" Padding="10,6" FontSize="13" />
+                                </StackPanel>
+
+                                <!-- Row 6: SIC Code, SIC Description, NAICS Code -->
+                                <StackPanel Grid.Row="6" Grid.Column="0" Margin="0,0,0,10">
+                                    <TextBlock Text="SIC Code" FontSize="11" FontWeight="SemiBold" Foreground="#475569" Margin="0,0,0,4" />
+                                    <TextBox Text="{Binding ProfileSicCode, UpdateSourceTrigger=PropertyChanged}" Style="{StaticResource ModernTextBoxStyle}" Height="36" Padding="10,6" FontSize="13" />
+                                </StackPanel>
+                                <StackPanel Grid.Row="6" Grid.Column="2" Margin="0,0,0,10">
+                                    <TextBlock Text="SIC Description" FontSize="11" FontWeight="SemiBold" Foreground="#475569" Margin="0,0,0,4" />
+                                    <TextBox Text="{Binding ProfileSicDescription, UpdateSourceTrigger=PropertyChanged}" Style="{StaticResource ModernTextBoxStyle}" Height="36" Padding="10,6" FontSize="13" />
+                                </StackPanel>
+                                <StackPanel Grid.Row="6" Grid.Column="4" Margin="0,0,0,10">
+                                    <TextBlock Text="NAICS Code" FontSize="11" FontWeight="SemiBold" Foreground="#475569" Margin="0,0,0,4" />
+                                    <TextBox Text="{Binding ProfileNaicsCode, UpdateSourceTrigger=PropertyChanged}" Style="{StaticResource ModernTextBoxStyle}" Height="36" Padding="10,6" FontSize="13" />
+                                </StackPanel>
+
+                                <!-- Row 7: NAICS Description & Notes -->
+                                <StackPanel Grid.Row="7" Grid.Column="0" Margin="0,0,0,10">
+                                    <TextBlock Text="NAICS Description" FontSize="11" FontWeight="SemiBold" Foreground="#475569" Margin="0,0,0,4" />
+                                    <TextBox Text="{Binding ProfileNaicsDescription, UpdateSourceTrigger=PropertyChanged}" Style="{StaticResource ModernTextBoxStyle}" Height="36" Padding="10,6" FontSize="13" />
+                                </StackPanel>
+                                <StackPanel Grid.Row="7" Grid.Column="2" Grid.ColumnSpan="3" Margin="0,0,0,10">
+                                    <TextBlock Text="Notes" FontSize="11" FontWeight="SemiBold" Foreground="#475569" Margin="0,0,0,4" />
+                                    <TextBox Text="{Binding ProfileNotes, UpdateSourceTrigger=PropertyChanged}" Style="{StaticResource ModernTextBoxStyle}" Height="36" Padding="10,6" FontSize="13" />
+                                </StackPanel>
+                            </Grid>
+
+                            <!-- Call & Assignment History List -->
+                            <Rectangle Height="1" Fill="#E2E8F0" Margin="0,4,0,14" />
+                            <TextBlock Text="CALL &amp; ASSIGNMENT HISTORY" FontSize="11" FontWeight="Bold" Foreground="#64748B" Margin="0,0,0,10" />
+
+                            <TextBlock Text="Loading history…" FontSize="12" Foreground="#64748B"
+                                       Visibility="{Binding IsLoadingProfileHistory, Converter={StaticResource BooleanToVisibilityConverter}}"
+                                       Margin="0,0,0,8" />
+
+                            <Border BorderBrush="#E2E8F0" BorderThickness="1" CornerRadius="8" ClipToBounds="True"
+                                    Visibility="{Binding HasProfileCallHistory, Converter={StaticResource BooleanToVisibilityConverter}}">
+                                <StackPanel>
+                                    <!-- Table Header -->
+                                    <Border Background="#0F172A" Padding="12,8">
+                                        <Grid>
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="135" /> <!-- Agent -->
+                                                <ColumnDefinition Width="145" /> <!-- Client -->
+                                                <ColumnDefinition Width="135" /> <!-- Date -->
+                                                <ColumnDefinition Width="75" />  <!-- # of Call -->
+                                                <ColumnDefinition Width="135" /> <!-- Disposition -->
+                                                <ColumnDefinition Width="*" />   <!-- Notes -->
+                                            </Grid.ColumnDefinitions>
+                                            <TextBlock Grid.Column="0" Text="AGENT" FontSize="10.5" FontWeight="Bold" Foreground="White" />
+                                            <TextBlock Grid.Column="1" Text="CLIENT" FontSize="10.5" FontWeight="Bold" Foreground="White" />
+                                            <TextBlock Grid.Column="2" Text="DATE" FontSize="10.5" FontWeight="Bold" Foreground="White" />
+                                            <TextBlock Grid.Column="3" Text="# OF CALL" FontSize="10.5" FontWeight="Bold" Foreground="White" HorizontalAlignment="Center" />
+                                            <TextBlock Grid.Column="4" Text="DISPOSITION" FontSize="10.5" FontWeight="Bold" Foreground="White" Margin="6,0,0,0" />
+                                            <TextBlock Grid.Column="5" Text="NOTES" FontSize="10.5" FontWeight="Bold" Foreground="White" Margin="6,0,0,0" />
+                                        </Grid>
+                                    </Border>
+
+                                    <!-- Single-Line History Rows -->
+                                    <ItemsControl ItemsSource="{Binding ProfileCallHistory}">
+                                        <ItemsControl.ItemTemplate>
+                                            <DataTemplate>
+                                                <Border Background="White" BorderBrush="#E2E8F0" BorderThickness="0,0,0,1" Padding="12,9">
+                                                    <Grid VerticalAlignment="Center">
+                                                        <Grid.ColumnDefinitions>
+                                                            <ColumnDefinition Width="135" /> <!-- Agent -->
+                                                            <ColumnDefinition Width="145" /> <!-- Client -->
+                                                            <ColumnDefinition Width="135" /> <!-- Date -->
+                                                            <ColumnDefinition Width="75" />  <!-- # of Call -->
+                                                            <ColumnDefinition Width="135" /> <!-- Disposition -->
+                                                            <ColumnDefinition Width="*" />   <!-- Notes -->
+                                                        </Grid.ColumnDefinitions>
+
+                                                        <!-- 1. Agent -->
+                                                        <TextBlock Grid.Column="0" FontSize="12" FontWeight="SemiBold" Foreground="#065F46"
+                                                                   TextTrimming="CharacterEllipsis" VerticalAlignment="Center" Margin="0,0,8,0"
+                                                                   ToolTip="{Binding AgentName}">
+                                                            <Run Text="👤 " />
+                                                            <Run Text="{Binding AgentName, Mode=OneWay}" />
+                                                        </TextBlock>
+
+                                                        <!-- 2. Client -->
+                                                        <TextBlock Grid.Column="1" FontSize="12" FontWeight="Medium" Foreground="#3730A3"
+                                                                   TextTrimming="CharacterEllipsis" VerticalAlignment="Center" Margin="0,0,8,0"
+                                                                   ToolTip="{Binding ClientNames}">
+                                                            <Run Text="🏢 " />
+                                                            <Run Text="{Binding ClientNames, Mode=OneWay}" />
+                                                        </TextBlock>
+
+                                                        <!-- 3. Date -->
+                                                        <TextBlock Grid.Column="2" Text="{Binding FormattedCalledAt}" FontSize="11.5" Foreground="#64748B"
+                                                                   TextTrimming="CharacterEllipsis" VerticalAlignment="Center" Margin="0,0,8,0" />
+
+                                                        <!-- 4. # of Call -->
+                                                        <Border Grid.Column="3" Background="#F1F5F9" BorderBrush="#CBD5E1" BorderThickness="1" CornerRadius="5"
+                                                                Padding="8,2" HorizontalAlignment="Center" VerticalAlignment="Center">
+                                                            <TextBlock Text="{Binding CallNumber}" FontSize="11.5" FontWeight="Bold" Foreground="#0F172A" />
+                                                        </Border>
+
+                                                        <!-- 5. Call Disposition -->
+                                                        <Grid Grid.Column="4" Margin="6,0,6,0" VerticalAlignment="Center">
+                                                            <Border Background="{Binding DispositionInfo.BackgroundHex}"
+                                                                    BorderBrush="{Binding DispositionInfo.BorderHex}"
+                                                                    BorderThickness="1" CornerRadius="6" Padding="7,2" HorizontalAlignment="Left"
+                                                                    Visibility="{Binding HasDisposition, Converter={StaticResource BooleanToVisibilityConverter}}">
+                                                                <TextBlock Text="{Binding CallDisposition}" FontSize="11" FontWeight="SemiBold"
+                                                                           Foreground="{Binding DispositionInfo.ForegroundHex}" TextTrimming="CharacterEllipsis" />
+                                                            </Border>
+                                                            <TextBlock Text="—" FontSize="12" Foreground="#94A3B8">
+                                                                <TextBlock.Style>
+                                                                    <Style TargetType="TextBlock">
+                                                                        <Setter Property="Visibility" Value="Collapsed" />
+                                                                        <Style.Triggers>
+                                                                            <DataTrigger Binding="{Binding HasDisposition}" Value="False">
+                                                                                <Setter Property="Visibility" Value="Visible" />
+                                                                            </DataTrigger>
+                                                                        </Style.Triggers>
+                                                                    </Style>
+                                                                </TextBlock.Style>
+                                                            </TextBlock>
+                                                        </Grid>
+
+                                                        <!-- 6. Notes (single line with ... ellipsis if too long) -->
+                                                        <TextBlock Grid.Column="5" Text="{Binding DisplayNotes}" FontSize="12" Foreground="#334155"
+                                                                   TextTrimming="CharacterEllipsis" TextWrapping="NoWrap"
+                                                                   VerticalAlignment="Center" Margin="6,0,0,0"
+                                                                   ToolTip="{Binding Notes}" />
+                                                    </Grid>
+                                                </Border>
+                                            </DataTemplate>
+                                        </ItemsControl.ItemTemplate>
+                                    </ItemsControl>
+                                </StackPanel>
+                            </Border>
+
+                            <Border Background="#F8FAFC" BorderBrush="#E2E8F0" BorderThickness="1" CornerRadius="8" Padding="14">
+                                <Border.Style>
+                                    <Style TargetType="Border">
+                                        <Setter Property="Visibility" Value="Collapsed" />
+                                        <Style.Triggers>
+                                            <MultiDataTrigger>
+                                                <MultiDataTrigger.Conditions>
+                                                    <Condition Binding="{Binding HasProfileCallHistory}" Value="False" />
+                                                    <Condition Binding="{Binding IsLoadingProfileHistory}" Value="False" />
+                                                </MultiDataTrigger.Conditions>
+                                                <Setter Property="Visibility" Value="Visible" />
+                                            </MultiDataTrigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </Border.Style>
+                                <TextBlock Text="No call history recorded for this lead yet. Click the green Call button to dial and log a call."
+                                           FontSize="12" Foreground="#94A3B8" HorizontalAlignment="Center" />
+                            </Border>
+                        </StackPanel>
+                    </ScrollViewer>
+
+                    <!-- Modal Footer -->
+                    <Border Grid.Row="2" Background="#F8FAFC" BorderBrush="#E2E8F0" BorderThickness="0,1,0,0" CornerRadius="0,0,14,14" Padding="24,14">
+                        <Grid>
+                            <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+                                <Button Content="Close" Command="{Binding CloseLeadProfileCommand}"
+                                        Style="{StaticResource SecondaryButtonStyle}" Padding="16,8" Margin="0,0,10,0" />
+                                <Button Content="✓ Update Lead" Command="{Binding UpdateLeadProfileCommand}"
+                                        Style="{StaticResource PrimaryButtonStyle}"
+                                        Background="#4F46E5" BorderBrush="#4338CA"
+                                        Padding="18,8"
+                                        Visibility="{Binding HasProfileChanges, Converter={StaticResource BooleanToVisibilityConverter}}" />
+                            </StackPanel>
+                        </Grid>
+                    </Border>
+                </Grid>
+            </Border>
+        </Grid>
+
+        <!-- ======================================================== -->
+        <!-- MODAL OVERLAY: Assign Leads to Client                    -->
+        <!-- ======================================================== -->
+        <Grid Grid.Row="0"
+              Grid.Column="0"
+              Grid.RowSpan="3"
+              Grid.ColumnSpan="3"
+              Background="#990F172A"
+              Margin="-24,-20,-24,-20"
+              HorizontalAlignment="Stretch"
+              VerticalAlignment="Stretch"
+              Visibility="{Binding IsAssignClientModalOpen, Converter={StaticResource BooleanToVisibilityConverter}}"
+              Panel.ZIndex="9998">
+            <Border Background="White"
+                    CornerRadius="14"
+                    Width="520"
+                    HorizontalAlignment="Center"
+                    VerticalAlignment="Center"
+                    Padding="32,28"
+                    BorderBrush="{StaticResource BorderBrush}"
+                    BorderThickness="1">
+                <Border.Effect>
+                    <DropShadowEffect BlurRadius="36" ShadowDepth="6" Opacity="0.22" Color="#000000" />
+                </Border.Effect>
+                <StackPanel>
+                    <!-- Header -->
+                    <Grid Margin="0,0,0,16">
+                        <StackPanel>
+                            <TextBlock Text="👥 Assign Leads to Client"
+                                       FontSize="18"
+                                       FontWeight="Bold"
+                                       Foreground="{StaticResource TextPrimaryBrush}" />
+                            <TextBlock Text="{Binding AssignModalSummary}"
+                                       FontSize="12.5"
+                                       Foreground="{StaticResource TextSecondaryBrush}"
+                                       TextWrapping="Wrap"
+                                       Margin="0,4,0,0" />
+                        </StackPanel>
+                        <Button HorizontalAlignment="Right" VerticalAlignment="Top"
+                                Command="{Binding CloseAssignClientModalCommand}"
+                                Background="Transparent" BorderThickness="0" Cursor="Hand" Padding="6">
+                            <TextBlock Text="✕" FontSize="14" Foreground="#94A3B8" />
+                        </Button>
+                    </Grid>
+
+                    <!-- Error Alert -->
+                    <Border Background="#FEF2F2" BorderBrush="#FECACA" BorderThickness="1"
+                            CornerRadius="8" Padding="12,8" Margin="0,0,0,14"
+                            Visibility="{Binding HasAssignError, Converter={StaticResource BooleanToVisibilityConverter}}">
+                        <TextBlock Text="{Binding AssignErrorMessage}" Foreground="#DC2626" FontSize="12" TextWrapping="Wrap"/>
+                    </Border>
+
+                    <!-- Client Selector -->
+                    <TextBlock Text="Choose Client" FontSize="12.5" FontWeight="SemiBold" Foreground="{StaticResource TextSecondaryBrush}" Margin="0,0,0,6"/>
+                    <ComboBox ItemsSource="{Binding AvailableClients}"
+                              SelectedItem="{Binding SelectedTargetClient, Mode=TwoWay}"
+                              DisplayMemberPath="FullName"
+                              Height="38"
+                              Margin="0,0,0,14"
+                              FontSize="13"
+                              VerticalContentAlignment="Center"
+                              Style="{StaticResource {x:Type ComboBox}}" />
+
+                    <!-- List Name Input -->
+                    <TextBlock Text="List Name" FontSize="12.5" FontWeight="SemiBold" Foreground="{StaticResource TextSecondaryBrush}" Margin="0,0,0,6"/>
+                    <TextBox Text="{Binding AssignListName, UpdateSourceTrigger=PropertyChanged}"
+                             Style="{StaticResource ModernTextBoxStyle}"
+                             MaxLength="100"
+                             Height="38"
+                             Padding="10,6"
+                             FontSize="13"
+                             Margin="0,0,0,24" />
+
+                    <!-- Action Buttons -->
+                    <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="*" />
+                        </Grid.ColumnDefinitions>
+
+                        <Button Grid.Column="0"
+                                Content="Cancel"
+                                Command="{Binding CloseAssignClientModalCommand}"
+                                Style="{StaticResource SecondaryButtonStyle}"
+                                Padding="16,9" />
+
+                        <Button Grid.Column="1"
+                                Command="{Binding SaveDraftFromAssignModalCommand}"
+                                Style="{StaticResource SecondaryButtonStyle}"
+                                Padding="16,9"
+                                Margin="10,0,0,0"
+                                ToolTip="Save this filtered list as a draft without assigning yet"
+                                Visibility="{Binding CanSaveAsDraftFromAssignModal, Converter={StaticResource BooleanToVisibilityConverter}}">
+                            <TextBlock>
+                                <TextBlock.Style>
+                                    <Style TargetType="TextBlock">
+                                        <Setter Property="Text" Value="💾 Save Draft"/>
+                                        <Style.Triggers>
+                                            <DataTrigger Binding="{Binding IsSavingDraft}" Value="True">
+                                                <Setter Property="Text" Value="Saving…"/>
+                                            </DataTrigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </TextBlock.Style>
+                            </TextBlock>
+                        </Button>
+
+                        <Button Grid.Column="2"
+                                Command="{Binding ConfirmAssignClientCommand}"
+                                Style="{StaticResource PrimaryButtonStyle}"
+                                Background="#4F46E5"
+                                BorderBrush="#4338CA"
+                                Padding="16,9"
+                                Margin="10,0,0,0">
+                            <TextBlock>
+                                <TextBlock.Style>
+                                    <Style TargetType="TextBlock">
+                                        <Setter Property="Text" Value="✓ Confirm Assignment"/>
+                                        <Style.Triggers>
+                                            <DataTrigger Binding="{Binding IsAssigning}" Value="True">
+                                                <Setter Property="Text" Value="Assigning…"/>
+                                            </DataTrigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </TextBlock.Style>
+                            </TextBlock>
+                        </Button>
+                    </Grid>
+                </StackPanel>
+            </Border>
+        </Grid>
+
+        <!-- ======================================================== -->
+        <!-- MODAL OVERLAY: Saved Lead Drafts                         -->
+        <!-- ======================================================== -->
+        <Grid Grid.Row="0"
+              Grid.Column="0"
+              Grid.RowSpan="3"
+              Grid.ColumnSpan="3"
+              Background="#990F172A"
+              Margin="-24,-20,-24,-20"
+              HorizontalAlignment="Stretch"
+              VerticalAlignment="Stretch"
+              Visibility="{Binding IsDraftsModalOpen, Converter={StaticResource BooleanToVisibilityConverter}}"
+              Panel.ZIndex="9998">
+            <Border Background="White"
+                    CornerRadius="14"
+                    Width="640"
+                    HorizontalAlignment="Center"
+                    VerticalAlignment="Center"
+                    Padding="28,24"
+                    BorderBrush="{StaticResource BorderBrush}"
+                    BorderThickness="1">
+                <Border.Effect>
+                    <DropShadowEffect BlurRadius="36" ShadowDepth="6" Opacity="0.22" Color="#000000" />
+                </Border.Effect>
+                <StackPanel>
+                    <Grid Margin="0,0,0,16">
+                        <StackPanel>
+                            <TextBlock Text="📋 Saved Lead Drafts"
+                                       FontSize="18"
+                                       FontWeight="Bold"
+                                       Foreground="{StaticResource TextPrimaryBrush}" />
+                            <TextBlock Text="Select a saved draft list to assign it to a client or remove it."
+                                       FontSize="12.5"
+                                       Foreground="{StaticResource TextSecondaryBrush}"
+                                       Margin="0,4,0,0" />
+                        </StackPanel>
+                        <Button HorizontalAlignment="Right" VerticalAlignment="Top"
+                                Command="{Binding CloseDraftsModalCommand}"
+                                Background="Transparent" BorderThickness="0" Cursor="Hand" Padding="6">
+                            <TextBlock Text="✕" FontSize="14" Foreground="#94A3B8" />
+                        </Button>
+                    </Grid>
+
+                    <Border Background="#FEF2F2" BorderBrush="#FECACA" BorderThickness="1"
+                            CornerRadius="8" Padding="12,8" Margin="0,0,0,12"
+                            Visibility="{Binding HasDraftsError, Converter={StaticResource BooleanToVisibilityConverter}}">
+                        <TextBlock Text="{Binding DraftsErrorMessage}" Foreground="#DC2626" FontSize="12" TextWrapping="Wrap"/>
+                    </Border>
+
+                    <!-- Loading indicator -->
+                    <TextBlock Text="Loading saved drafts..."
+                               FontSize="13"
+                               Foreground="{StaticResource TextSecondaryBrush}"
+                               HorizontalAlignment="Center"
+                               Margin="0,24,0,24"
+                               Visibility="{Binding IsLoadingDrafts, Converter={StaticResource BooleanToVisibilityConverter}}" />
+
+                    <!-- Empty state -->
+                    <Border Background="#F8FAFC" BorderBrush="{StaticResource BorderBrush}" BorderThickness="1"
+                            CornerRadius="10" Padding="24,28" Margin="0,0,0,16"
+                            Visibility="{Binding HasNoDrafts, Converter={StaticResource BooleanToVisibilityConverter}}">
+                        <StackPanel HorizontalAlignment="Center">
+                            <TextBlock Text="No saved drafts yet" FontSize="14" FontWeight="SemiBold"
+                                       Foreground="{StaticResource TextPrimaryBrush}" HorizontalAlignment="Center"/>
+                            <TextBlock Text="Filter leads in the masterlist and click &quot;Save Draft&quot; to save a list for later."
+                                       FontSize="12" Foreground="{StaticResource TextSecondaryBrush}"
+                                       Margin="0,4,0,0" HorizontalAlignment="Center"/>
+                        </StackPanel>
+                    </Border>
+
+                    <!-- Drafts List -->
+                    <ScrollViewer MaxHeight="360" VerticalScrollBarVisibility="Auto"
+                                  Visibility="{Binding HasDrafts, Converter={StaticResource BooleanToVisibilityConverter}}">
+                        <ItemsControl ItemsSource="{Binding SavedDrafts}">
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate>
+                                    <Border Background="#F8FAFC" BorderBrush="{StaticResource BorderBrush}" BorderThickness="1"
+                                            CornerRadius="8" Padding="14,10" Margin="0,0,0,8">
+                                        <Grid>
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="Auto"/>
+                                                <ColumnDefinition Width="*"/>
+                                                <ColumnDefinition Width="Auto"/>
+                                                <ColumnDefinition Width="Auto"/>
+                                                <ColumnDefinition Width="Auto"/>
+                                            </Grid.ColumnDefinitions>
+
+                                            <TextBlock Grid.Column="0" Text="📋" FontSize="18" VerticalAlignment="Center" Margin="0,0,12,0"/>
+
+                                            <StackPanel Grid.Column="1" VerticalAlignment="Center" Margin="0,0,12,0">
+                                                <TextBlock Text="{Binding DraftName}" FontSize="13.5" FontWeight="SemiBold"
+                                                           Foreground="{StaticResource TextPrimaryBrush}" TextTrimming="CharacterEllipsis"/>
+                                                <TextBlock Text="{Binding FormattedDate}" FontSize="11"
+                                                           Foreground="{StaticResource TextSecondaryBrush}" Margin="0,2,0,0"/>
+                                            </StackPanel>
+
+                                            <Border Grid.Column="2" Background="#EFF6FF" BorderBrush="#BFDBFE" BorderThickness="1"
+                                                    CornerRadius="6" Padding="9,4" VerticalAlignment="Center" Margin="0,0,10,0">
+                                                <TextBlock Text="{Binding FormattedLeadCount}" FontSize="11.5"
+                                                           Foreground="#2563EB" FontWeight="SemiBold"/>
+                                            </Border>
+
+                                            <Button Grid.Column="3"
+                                                    Command="{Binding DataContext.AssignDraftCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                                                    CommandParameter="{Binding}"
+                                                    Style="{StaticResource PrimaryButtonStyle}"
+                                                    Background="#4F46E5" BorderBrush="#4338CA"
+                                                    Padding="12,6" Margin="0,0,8,0" FontSize="11.5"
+                                                    ToolTip="Assign this draft list to a client">
+                                                <TextBlock Text="👥 Assign to Client"/>
+                                            </Button>
+
+                                            <Button Grid.Column="4"
+                                                    Command="{Binding DataContext.DeleteDraftCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                                                    CommandParameter="{Binding}"
+                                                    Style="{StaticResource DangerButtonStyle}"
+                                                    Padding="10,6" FontSize="11.5"
+                                                    ToolTip="Delete this draft">
+                                                <TextBlock Text="🗑 Delete"/>
+                                            </Button>
+                                        </Grid>
+                                    </Border>
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                    </ScrollViewer>
+
+                    <Button Content="Close"
+                            Command="{Binding CloseDraftsModalCommand}"
+                            Style="{StaticResource SecondaryButtonStyle}"
+                            HorizontalAlignment="Right"
+                            Padding="18,8"
+                            Margin="0,12,0,0" />
+                </StackPanel>
+            </Border>
+        </Grid>
+
+        <!-- ======================================================== -->
+        <!-- TOAST BANNER NOTIFICATION                                 -->
+        <!-- ======================================================== -->
+        <Border Grid.Row="0" Grid.Column="0" Grid.RowSpan="3"
+                HorizontalAlignment="Right" VerticalAlignment="Top"
+                Margin="0,16,16,0"
+                CornerRadius="8" Padding="16,10"
+                BorderThickness="1"
+                Panel.ZIndex="10000"
+                Visibility="{Binding IsBannerVisible, Converter={StaticResource BooleanToVisibilityConverter}}">
+            <Border.Style>
+                <Style TargetType="Border">
+                    <Setter Property="Background" Value="#F0FDF4"/>
+                    <Setter Property="BorderBrush" Value="#BBF7D0"/>
+                    <Style.Triggers>
+                        <DataTrigger Binding="{Binding IsBannerError}" Value="True">
+                            <Setter Property="Background" Value="#FEF2F2"/>
+                            <Setter Property="BorderBrush" Value="#FECACA"/>
+                        </DataTrigger>
+                    </Style.Triggers>
+                </Style>
+            </Border.Style>
+            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                <TextBlock Text="✓ " FontWeight="Bold" Foreground="#15803D" VerticalAlignment="Center">
+                    <TextBlock.Style>
+                        <Style TargetType="TextBlock">
+                            <Setter Property="Foreground" Value="#15803D"/>
+                            <Style.Triggers>
+                                <DataTrigger Binding="{Binding IsBannerError}" Value="True">
+                                    <Setter Property="Text" Value="⚠ "/>
+                                    <Setter Property="Foreground" Value="#DC2626"/>
+                                </DataTrigger>
+                            </Style.Triggers>
+                        </Style>
+                    </TextBlock.Style>
+                </TextBlock>
+                <TextBlock Text="{Binding StatusBannerMessage}" FontSize="12.5" FontWeight="SemiBold" Foreground="#15803D" VerticalAlignment="Center">
+                    <TextBlock.Style>
+                        <Style TargetType="TextBlock">
+                            <Setter Property="Foreground" Value="#15803D"/>
+                            <Style.Triggers>
+                                <DataTrigger Binding="{Binding IsBannerError}" Value="True">
+                                    <Setter Property="Foreground" Value="#DC2626"/>
+                                </DataTrigger>
+                            </Style.Triggers>
+                        </Style>
+                    </TextBlock.Style>
+                </TextBlock>
+                <Button Command="{Binding DismissBannerCommand}" Background="Transparent" BorderThickness="0" Margin="12,0,0,0" Cursor="Hand">
+                    <TextBlock Text="✕" FontSize="11" Foreground="#94A3B8"/>
+                </Button>
+            </StackPanel>
+        </Border>
 
         <!-- ======================================================== -->
         <!-- MODAL OVERLAY: Exporting Leads Progress & Cancel         -->

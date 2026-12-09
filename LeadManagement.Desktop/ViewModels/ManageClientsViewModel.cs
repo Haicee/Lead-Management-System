@@ -65,6 +65,34 @@ namespace LeadManagement.Desktop.ViewModels
         private ObservableCollection<LeadModel> _filteredPreviewLeads = new();
         private List<LeadModel> _allPreviewLeads = new();
 
+        // Loading Modal State (for upload and export operations with cancellation)
+        private bool _isLoadingModalOpen;
+        private string _loadingModalTitle = string.Empty;
+        private string _loadingModalMessage = string.Empty;
+        private string _loadingModalDetail = string.Empty;
+        private System.Threading.CancellationTokenSource? _loadingCts;
+        private bool _isProcessingUpload;
+
+        /// <summary>
+        /// Logs diagnostic messages to both Console and System.Diagnostics.Debug.
+        /// </summary>
+        private static void LogInfo(string message)
+        {
+            var formatted = $"[ManageClients] {message}";
+            Console.WriteLine(formatted);
+            System.Diagnostics.Debug.WriteLine(formatted);
+        }
+
+        // Script Preview State
+        private bool _isScriptPreviewOpen;
+        private ClientModel? _selectedScriptClient;
+        private string _selectedScriptTitle = string.Empty;
+        private string _selectedScriptName = string.Empty;
+        private string _selectedScriptSize = string.Empty;
+        private string _selectedScriptType = string.Empty;
+        private string _selectedScriptContent = string.Empty;
+        private bool _isScriptTextMode = true;
+
         // The full agent list (all role=user accounts) — loaded once
         private List<UserModel> _allAgents = new();
 
@@ -88,8 +116,31 @@ namespace LeadManagement.Desktop.ViewModels
             DeleteClientCommand  = new RelayCommand<ClientModel>(async c => await ExecuteDeleteClientAsync(c));
             DeleteFileCommand    = new RelayCommand<ClientFileModel>(async f => await ExecuteDeleteFileAsync(f));
             PreviewFileCommand   = new RelayCommand<ClientFileModel>(async f => await ExecutePreviewFileAsync(f));
+            ViewClientLeadsCommand = new RelayCommand<ClientModel>(async c => await ExecuteViewClientLeadsAsync(c));
+            ExportClientLeadsCommand = new RelayCommand<ClientModel>(async c => await ExecuteExportClientLeadsAsync(c));
+            RefreshClientLeadsCommand = new RelayCommand<ClientModel>(async c => await LoadClientLeadsAsync(c));
+            ViewClientListCommand   = new RelayCommand<ClientListModel>(async l => await ExecuteViewClientListAsync(l));
+            ExportClientListCommand = new RelayCommand<ClientListModel>(async l => await ExecuteExportClientListAsync(l));
+            OpenRenameClientListCommand = new RelayCommand<ClientListModel>(ExecuteOpenRenameClientList);
+            CloseRenameListModalCommand = new RelayCommand(() => IsRenameListModalOpen = false);
+            ConfirmRenameListCommand = new RelayCommand(async () => await ExecuteConfirmRenameListAsync(), () => !IsRenamingList);
+            DeleteClientListCommand = new RelayCommand<ClientListModel>(async l => await ExecuteDeleteClientListAsync(l));
             ClosePreviewCommand  = new RelayCommand(ExecuteClosePreview);
             DismissBannerCommand = new RelayCommand(ExecuteDismissBanner);
+            CallLeadCommand      = new RelayCommand<LeadModel>(ExecuteCallLead);
+            CancelLoadingModalCommand = new RelayCommand(ExecuteCancelLoadingModal);
+            ExportFileCommand    = new RelayCommand<ClientFileModel>(async f => await ExecuteExportFileAsync(f));
+
+            // Script Commands
+            UploadScriptCommand        = new RelayCommand<ClientModel>(async c => await ExecuteUploadScriptAsync(c));
+            PreviewScriptCommand       = new RelayCommand<ClientModel>(async c => await ExecutePreviewScriptAsync(c));
+            RemoveScriptCommand        = new RelayCommand<ClientModel>(async c => await ExecuteRemoveScriptAsync(c));
+            CloseScriptPreviewCommand  = new RelayCommand(() => IsScriptPreviewOpen = false);
+            CopyScriptTextCommand      = new RelayCommand(ExecuteCopyScriptText);
+            OpenScriptExternalCommand  = new RelayCommand(ExecuteOpenScriptExternal);
+
+            // Pre-warm Zoom Workplace in background so click-to-dial opens instantaneously
+            _ = Task.Run(() => ZoomPhoneService.EnsureZoomRunning());
         }
 
         // ----------------------------------------------------------------
@@ -175,6 +226,9 @@ namespace LeadManagement.Desktop.ViewModels
 
         public bool HasNoAgents => _allAgents.Count == 0;
 
+        /// <summary>Master list of color-coded call dispositions matching Google Sheets palette.</summary>
+        public List<CallDispositionItem> CallDispositions => CallDispositionHelper.Dispositions;
+
         // --- Preview Properties ---
         public bool IsPreviewOpen
         {
@@ -216,6 +270,80 @@ namespace LeadManagement.Desktop.ViewModels
             set => SetProperty(ref _filteredPreviewLeads, value);
         }
 
+        // Loading Modal properties
+        public bool IsLoadingModalOpen
+        {
+            get => _isLoadingModalOpen;
+            set => SetProperty(ref _isLoadingModalOpen, value);
+        }
+
+        public string LoadingModalTitle
+        {
+            get => _loadingModalTitle;
+            set => SetProperty(ref _loadingModalTitle, value);
+        }
+
+        public string LoadingModalMessage
+        {
+            get => _loadingModalMessage;
+            set => SetProperty(ref _loadingModalMessage, value);
+        }
+
+        public string LoadingModalDetail
+        {
+            get => _loadingModalDetail;
+            set => SetProperty(ref _loadingModalDetail, value);
+        }
+
+        // Script Preview Properties
+        public bool IsScriptPreviewOpen
+        {
+            get => _isScriptPreviewOpen;
+            set => SetProperty(ref _isScriptPreviewOpen, value);
+        }
+
+        public ClientModel? SelectedScriptClient
+        {
+            get => _selectedScriptClient;
+            set => SetProperty(ref _selectedScriptClient, value);
+        }
+
+        public string SelectedScriptTitle
+        {
+            get => _selectedScriptTitle;
+            set => SetProperty(ref _selectedScriptTitle, value);
+        }
+
+        public string SelectedScriptName
+        {
+            get => _selectedScriptName;
+            set => SetProperty(ref _selectedScriptName, value);
+        }
+
+        public string SelectedScriptSize
+        {
+            get => _selectedScriptSize;
+            set => SetProperty(ref _selectedScriptSize, value);
+        }
+
+        public string SelectedScriptType
+        {
+            get => _selectedScriptType;
+            set => SetProperty(ref _selectedScriptType, value);
+        }
+
+        public string SelectedScriptContent
+        {
+            get => _selectedScriptContent;
+            set => SetProperty(ref _selectedScriptContent, value);
+        }
+
+        public bool IsScriptTextMode
+        {
+            get => _isScriptTextMode;
+            set => SetProperty(ref _isScriptTextMode, value);
+        }
+
         // ----------------------------------------------------------------
         // Commands
         // ----------------------------------------------------------------
@@ -231,8 +359,74 @@ namespace LeadManagement.Desktop.ViewModels
         public ICommand DeleteClientCommand { get; }
         public ICommand DeleteFileCommand { get; }
         public ICommand PreviewFileCommand { get; }
+        public ICommand ViewClientLeadsCommand { get; }
+        public ICommand ExportClientLeadsCommand { get; }
+        public ICommand RefreshClientLeadsCommand { get; }
+        public ICommand ViewClientListCommand { get; }
+        public ICommand ExportClientListCommand { get; }
+        public ICommand OpenRenameClientListCommand { get; }
+        public ICommand CloseRenameListModalCommand { get; }
+        public ICommand ConfirmRenameListCommand { get; }
+        public ICommand DeleteClientListCommand { get; }
+
+        // ─── Rename Assigned List Modal State ───────────────────────────────────
+        private ClientListModel? _renamingList;
+        private bool _isRenameListModalOpen;
+        private string _renameListName = string.Empty;
+        private string _renameListSubtitle = string.Empty;
+        private string _renameListError = string.Empty;
+        private bool _isRenamingList;
+
+        public bool IsRenameListModalOpen
+        {
+            get => _isRenameListModalOpen;
+            set => SetProperty(ref _isRenameListModalOpen, value);
+        }
+
+        public string RenameListName
+        {
+            get => _renameListName;
+            set => SetProperty(ref _renameListName, value);
+        }
+
+        public string RenameListSubtitle
+        {
+            get => _renameListSubtitle;
+            set => SetProperty(ref _renameListSubtitle, value);
+        }
+
+        public string RenameListError
+        {
+            get => _renameListError;
+            set
+            {
+                if (SetProperty(ref _renameListError, value))
+                    OnPropertyChanged(nameof(HasRenameListError));
+            }
+        }
+
+        public bool HasRenameListError => !string.IsNullOrEmpty(RenameListError);
+
+        public bool IsRenamingList
+        {
+            get => _isRenamingList;
+            set
+            {
+                if (SetProperty(ref _isRenamingList, value))
+                    CommandManager.InvalidateRequerySuggested();
+            }
+        }
         public ICommand ClosePreviewCommand { get; }
         public ICommand DismissBannerCommand { get; }
+        public ICommand CallLeadCommand { get; }
+        public ICommand CancelLoadingModalCommand { get; }
+        public ICommand ExportFileCommand { get; }
+        public ICommand UploadScriptCommand { get; }
+        public ICommand PreviewScriptCommand { get; }
+        public ICommand RemoveScriptCommand { get; }
+        public ICommand CloseScriptPreviewCommand { get; }
+        public ICommand CopyScriptTextCommand { get; }
+        public ICommand OpenScriptExternalCommand { get; }
 
         // ----------------------------------------------------------------
         // Agent selection helpers (called from the View code-behind)
@@ -280,11 +474,19 @@ namespace LeadManagement.Desktop.ViewModels
                     _agentSelectionMap.Clear();
                     foreach (var client in clients)
                     {
+                        if (client.Lists != null)
+                        {
+                            foreach (var lst in client.Lists)
+                            {
+                                lst.ClientName = client.FullName;
+                            }
+                        }
+                        RebuildAgentSelection(client);
                         if (expandedIds.Contains(client.Id))
                         {
                             client.IsExpanded = true;
+                            _ = LoadClientLeadsAsync(client);
                         }
-                        RebuildAgentSelection(client);
                     }
 
                     Clients = new ObservableCollection<ClientModel>(clients);
@@ -358,10 +560,108 @@ namespace LeadManagement.Desktop.ViewModels
         // ----------------------------------------------------------------
         // Expand / Collapse client card
         // ----------------------------------------------------------------
-        private void ExecuteToggleExpand(ClientModel? client)
+        private async void ExecuteToggleExpand(ClientModel? client)
         {
             if (client == null) return;
             client.IsExpanded = !client.IsExpanded;
+            if (client.IsExpanded && (client.Leads == null || client.Leads.Count == 0))
+            {
+                await LoadClientLeadsAsync(client);
+            }
+        }
+
+        public async Task LoadClientLeadsAsync(ClientModel? client)
+        {
+            if (client == null) return;
+            client.IsLoadingLeads = true;
+            try
+            {
+                var (ok, msg, leads) = await ApiService.Instance.GetClientLeadsAsync(client.Id);
+                if (ok && leads != null)
+                {
+                    foreach (var lead in leads)
+                    {
+                        lead.AvailableAgentOptions = client.AssignedAgentNames;
+                        lead.OnFieldChanged = (l, field) => SyncLeadField(l, field);
+                    }
+                    client.Leads = new ObservableCollection<LeadModel>(leads);
+                }
+                else
+                {
+                    client.Leads = new ObservableCollection<LeadModel>();
+                }
+            }
+            catch (Exception ex)
+            {
+                ShowBanner($"Failed to load leads for '{client.FullName}': {ex.Message}", isError: true);
+            }
+            finally
+            {
+                client.IsLoadingLeads = false;
+            }
+        }
+
+        private void SyncLeadField(LeadModel lead, string fieldName)
+        {
+            if (lead == null || lead.Id <= 0) return;
+
+            _ = Task.Run(async () =>
+            {
+                try
+                {
+                    var payload = new Dictionary<string, object>();
+                    switch (fieldName)
+                    {
+                        case "call_date":
+                            payload["call_date"] = lead.CallDate;
+                            break;
+                        case "call_disposition":
+                            payload["call_disposition"] = lead.CallDisposition;
+                            break;
+                        case "assigned_agent":
+                            payload["assigned_agent"] = lead.AssignedAgent;
+                            var foundAgent = _allAgents.FirstOrDefault(a => a.FullName.Equals(lead.AssignedAgent, StringComparison.OrdinalIgnoreCase));
+                            if (foundAgent != null)
+                            {
+                                payload["assigned_agent_id"] = foundAgent.Id;
+                                lead.AssignedAgentId = foundAgent.Id;
+                            }
+                            else if (string.IsNullOrEmpty(lead.AssignedAgent))
+                            {
+                                payload["assigned_agent_id"] = null!;
+                                lead.AssignedAgentId = null;
+                            }
+                            break;
+                        case "notes":
+                            payload["notes"] = lead.Notes;
+                            break;
+                        case "call_count":
+                            payload["call_count"] = lead.CallCount;
+                            break;
+                        case "cell_number":
+                            payload["cell_number"] = lead.CellNumber;
+                            break;
+                        case "business_name":
+                            payload["business_name"] = lead.BusinessName;
+                            break;
+                        case "contact_name":
+                            payload["contact_name"] = lead.ContactName;
+                            break;
+                        case "email":
+                            payload["email"] = lead.Email;
+                            break;
+                    }
+
+                    if (payload.Count > 0)
+                    {
+                        await ApiService.Instance.UpdateLeadAsync(lead.Id, payload);
+                    }
+                }
+                catch
+                {
+                    // Background sync
+                }
+            });
         }
 
         // ----------------------------------------------------------------
@@ -395,47 +695,477 @@ namespace LeadManagement.Desktop.ViewModels
             await ProcessFileUploadAsync(client, filePath);
         }
 
+        private void ExecuteCancelLoadingModal()
+        {
+            LogInfo("Cancel requested on Loading Modal by user.");
+            try
+            {
+                _loadingCts?.Cancel();
+            }
+            catch (Exception ex)
+            {
+                LogInfo($"Exception when requesting cancellation: {ex.Message}");
+            }
+            IsLoadingModalOpen = false;
+        }
+
         private async Task ProcessFileUploadAsync(ClientModel client, string filePath)
         {
+            // If another upload is already running or cancelling, signal it and wait/reset
+            if (_isProcessingUpload)
+            {
+                LogInfo("Another upload process is already running. Requesting cancellation of the previous operation...");
+                try { _loadingCts?.Cancel(); } catch { }
+            }
+
+            _isProcessingUpload = true;
+
             var fileInfo = new FileInfo(filePath);
             var ext      = fileInfo.Extension.ToLowerInvariant();
             var sizeDisplay = $"{fileInfo.Length / 1024.0:F1} KB";
 
-            ShowBanner($"Parsing '{fileInfo.Name}'…", isError: false);
+            LogInfo($"[Start] ProcessFileUploadAsync for Client '{client.FullName}' (ID: {client.Id}) | File: '{fileInfo.Name}' ({sizeDisplay})");
 
-            List<LeadModel>? leads;
+            // Create fresh cancellation token source (do not dispose old one immediately to avoid in-flight race conditions)
+            _loadingCts = new System.Threading.CancellationTokenSource();
+            var ct = _loadingCts.Token;
+
+            LoadingModalTitle   = "Uploading Leads File";
+            LoadingModalMessage = $"Reading and parsing '{fileInfo.Name}'...";
+            LoadingModalDetail  = "Detecting columns and validating lead records...";
+            IsLoadingModalOpen  = true;
+
             try
             {
-                leads = ext == ".csv"
-                    ? ParseCsvFile(filePath)
-                    : ParseExcelFile(filePath);
+                List<LeadModel>? leads = null;
+
+                // Background parsing with graceful cancellation checking (no ThrowIfCancellationRequested inside lambda)
+                await Task.Run(() =>
+                {
+                    if (ct.IsCancellationRequested) return;
+
+                    leads = ext == ".csv"
+                        ? ParseCsvFile(filePath, ct)
+                        : ParseExcelFile(filePath, ct);
+                }, ct);
+
+                // If user clicked cancel during parsing, abort cleanly without throwing exceptions
+                if (ct.IsCancellationRequested || leads == null)
+                {
+                    LogInfo("[Cancelled] Parsing cancelled by user.");
+                    ShowBanner("Upload cancelled by user.", isError: false);
+                    return;
+                }
+
+                if (leads.Count == 0)
+                {
+                    LogInfo("[Notice] No data rows found in the selected file.");
+                    ShowBanner("No data rows found in the selected file.", isError: true);
+                    return;
+                }
+
+                LogInfo($"[Parsed] Successfully prepared {leads.Count:N0} leads. Sending to API...");
+                LoadingModalMessage = $"Uploading {leads.Count:N0} leads for '{client.FullName}'...";
+                LoadingModalDetail  = "Sending records to server and creating file entry...";
+
+                var (ok, msg, _) = await ApiService.Instance.UploadClientFileAsync(
+                    client.Id, fileInfo.Name, sizeDisplay, leads, ct);
+
+                if (ok)
+                {
+                    LogInfo($"[Success] Uploaded {leads.Count:N0} leads for '{client.FullName}'.");
+                    client.IsExpanded = true;
+                    ShowBanner($"✓ {leads.Count:N0} leads uploaded to '{client.FullName}' from '{fileInfo.Name}'.", isError: false);
+                    await LoadClientsAsync(preserveBanner: true);
+                    var updatedClient = Clients.FirstOrDefault(c => c.Id == client.Id);
+                    if (updatedClient != null)
+                    {
+                        updatedClient.IsExpanded = true;
+                        await LoadClientLeadsAsync(updatedClient);
+                    }
+                }
+                else
+                {
+                    if (ct.IsCancellationRequested)
+                    {
+                        LogInfo("[Cancelled] Upload API call was cancelled by user.");
+                        ShowBanner("Upload cancelled by user.", isError: false);
+                    }
+                    else
+                    {
+                        LogInfo($"[Failed] Upload API failed: {msg}");
+                        ShowBanner($"Upload failed: {msg}", isError: true);
+                    }
+                }
+            }
+            catch (OperationCanceledException)
+            {
+                LogInfo("[Cancelled] OperationCanceledException caught. Upload workflow cancelled cleanly.");
+                ShowBanner("Upload cancelled by user.", isError: false);
             }
             catch (Exception ex)
             {
-                ShowBanner($"Could not parse file: {ex.Message}", isError: true);
+                LogInfo($"[Error] Could not parse or upload file: {ex.Message}");
+                ShowBanner($"Could not parse or upload file: {ex.Message}", isError: true);
+            }
+            finally
+            {
+                IsLoadingModalOpen = false;
+                _isProcessingUpload = false;
+                LogInfo("[Completed] Upload workflow finished.");
+            }
+        }
+
+        private async Task ExecuteExportFileAsync(ClientFileModel? file)
+        {
+            if (file == null) return;
+
+            var baseName = Path.GetFileNameWithoutExtension(file.FileName);
+            var isCsv = file.FileName.EndsWith(".csv", StringComparison.OrdinalIgnoreCase);
+
+            var sfd = new SaveFileDialog
+            {
+                Title = $"Export Updated Leads for {file.ClientName}",
+                FileName = $"{baseName}_updated{(isCsv ? ".csv" : ".xlsx")}",
+                Filter = "Excel Workbook (*.xlsx)|*.xlsx|CSV File (*.csv)|*.csv",
+                FilterIndex = isCsv ? 2 : 1
+            };
+
+            if (sfd.ShowDialog() != true) return;
+
+            var savePath = sfd.FileName;
+            var isSaveCsv = savePath.EndsWith(".csv", StringComparison.OrdinalIgnoreCase);
+
+            _loadingCts?.Dispose();
+            _loadingCts = new System.Threading.CancellationTokenSource();
+            var ct = _loadingCts.Token;
+
+            LoadingModalTitle   = "Exporting Leads";
+            LoadingModalMessage = $"Fetching updated leads for '{file.FileName}'...";
+            LoadingModalDetail  = "Retrieving real-time dispositions, call counts, and agent notes...";
+            IsLoadingModalOpen  = true;
+
+            try
+            {
+                var (ok, msg, data) = await ApiService.Instance.GetClientFileLeadsAsync(file.Id, ct);
+                if (!ok || data?.Leads == null)
+                {
+                    if (ct.IsCancellationRequested) return;
+                    ShowBanner($"Export failed: {msg}", isError: true);
+                    return;
+                }
+
+                var leads = data.Leads;
+                LoadingModalMessage = $"Writing {leads.Count:N0} records to '{Path.GetFileName(savePath)}'...";
+                LoadingModalDetail  = "Building formatted spreadsheet with updated CRM columns...";
+
+                await Task.Run(() =>
+                {
+                    var headers = new[]
+                    {
+                        "Call Date", "Call Disposition", "Assigned Agent", "Notes", "# Of Call",
+                        "Cell Number", "Business Name", "Title", "Contact Name", "Email",
+                        "Address", "City", "County", "State", "Zip Code", "Fax",
+                        "Annual Sales", "Number of Employees", "Website", "SIC Code",
+                        "SIC Description", "NAICS Code", "NAICS Description", "Status"
+                    };
+
+                    if (isSaveCsv)
+                    {
+                        using var writer = new StreamWriter(savePath, false, System.Text.Encoding.UTF8);
+                        string EscapeCsv(string? val)
+                        {
+                            if (val == null) return "";
+                            if (val.Contains(",") || val.Contains("\"") || val.Contains("\n") || val.Contains("\r"))
+                                return $"\"{val.Replace("\"", "\"\"")}\"";
+                            return val;
+                        }
+
+                        writer.WriteLine(string.Join(",", headers.Select(EscapeCsv)));
+                        foreach (var lead in leads)
+                        {
+                            ct.ThrowIfCancellationRequested();
+                            var rowVals = new[]
+                            {
+                                lead.CallDate, lead.CallDisposition, lead.AssignedAgent, lead.Notes, lead.CallCount.ToString(),
+                                lead.CellNumber, lead.BusinessName, lead.Title, lead.ContactName, lead.Email,
+                                lead.Address, lead.City, lead.County, lead.State, lead.ZipCode, lead.Fax,
+                                lead.AnnualSales, lead.NumberOfEmployees, lead.Website, lead.SicCode,
+                                lead.SicDescription, lead.NaicsCode, lead.NaicsDescription, lead.Status
+                            };
+                            writer.WriteLine(string.Join(",", rowVals.Select(EscapeCsv)));
+                        }
+                    }
+                    else
+                    {
+                        using var workbook = new XLWorkbook();
+                        var ws = workbook.Worksheets.Add("Updated Leads");
+
+                        for (int col = 0; col < headers.Length; col++)
+                        {
+                            var cell = ws.Cell(1, col + 1);
+                            cell.Value = headers[col];
+                            cell.Style.Font.Bold = true;
+                            cell.Style.Font.FontColor = XLColor.White;
+                            cell.Style.Fill.BackgroundColor = XLColor.FromHtml("#0F172A");
+                            cell.Style.Alignment.Horizontal = XLAlignmentHorizontalValues.Center;
+                        }
+
+                        int row = 2;
+                        foreach (var lead in leads)
+                        {
+                            ct.ThrowIfCancellationRequested();
+                            ws.Cell(row, 1).SetValue(lead.CallDate ?? string.Empty);
+                            ws.Cell(row, 2).SetValue(lead.CallDisposition ?? string.Empty);
+                            ws.Cell(row, 3).SetValue(lead.AssignedAgent ?? string.Empty);
+                            ws.Cell(row, 4).SetValue(lead.Notes ?? string.Empty);
+                            ws.Cell(row, 5).SetValue(lead.CallCount);
+                            ws.Cell(row, 6).SetValue(lead.CellNumber ?? string.Empty);
+                            ws.Cell(row, 7).SetValue(lead.BusinessName ?? string.Empty);
+                            ws.Cell(row, 8).SetValue(lead.Title ?? string.Empty);
+                            ws.Cell(row, 9).SetValue(lead.ContactName ?? string.Empty);
+                            ws.Cell(row, 10).SetValue(lead.Email ?? string.Empty);
+                            ws.Cell(row, 11).SetValue(lead.Address ?? string.Empty);
+                            ws.Cell(row, 12).SetValue(lead.City ?? string.Empty);
+                            ws.Cell(row, 13).SetValue(lead.County ?? string.Empty);
+                            ws.Cell(row, 14).SetValue(lead.State ?? string.Empty);
+                            ws.Cell(row, 15).SetValue(lead.ZipCode ?? string.Empty);
+                            ws.Cell(row, 16).SetValue(lead.Fax ?? string.Empty);
+                            ws.Cell(row, 17).SetValue(lead.AnnualSales ?? string.Empty);
+                            ws.Cell(row, 18).SetValue(lead.NumberOfEmployees ?? string.Empty);
+                            ws.Cell(row, 19).SetValue(lead.Website ?? string.Empty);
+                            ws.Cell(row, 20).SetValue(lead.SicCode ?? string.Empty);
+                            ws.Cell(row, 21).SetValue(lead.SicDescription ?? string.Empty);
+                            ws.Cell(row, 22).SetValue(lead.NaicsCode ?? string.Empty);
+                            ws.Cell(row, 23).SetValue(lead.NaicsDescription ?? string.Empty);
+                            ws.Cell(row, 24).SetValue(lead.Status ?? string.Empty);
+                            row++;
+                        }
+
+                        ws.Columns().AdjustToContents();
+                        workbook.SaveAs(savePath);
+                    }
+                }, ct);
+
+                _ = ApiService.Instance.LogActivityAsync(
+                    "EXPORT",
+                    "Exported Leads",
+                    $"Exported {leads.Count:N0} client leads from file '{file.FileName}' to Excel ({Path.GetFileName(savePath)})",
+                    leads.Count
+                );
+
+                ShowBanner($"✓ Exported {leads.Count:N0} updated leads to '{Path.GetFileName(savePath)}'.", isError: false);
+            }
+            catch (OperationCanceledException)
+            {
+                try { if (File.Exists(savePath)) File.Delete(savePath); } catch { }
+                ShowBanner("Export cancelled by user.", isError: false);
+            }
+            catch (Exception ex)
+            {
+                ShowBanner($"Export error: {ex.Message}", isError: true);
+            }
+            finally
+            {
+                IsLoadingModalOpen = false;
+            }
+        }
+
+        // ----------------------------------------------------------------
+        // Script Management Methods
+        // ----------------------------------------------------------------
+        private async Task ExecuteUploadScriptAsync(ClientModel? client)
+        {
+            if (client == null) return;
+
+            var dialog = new OpenFileDialog
+            {
+                Title = $"Select Calling Script for {client.FullName}",
+                Filter = "Script Documents (*.txt;*.pdf;*.docx;*.doc;*.rtf;*.md)|*.txt;*.pdf;*.docx;*.doc;*.rtf;*.md|Text Files (*.txt;*.md)|*.txt;*.md|PDF Documents (*.pdf)|*.pdf|Word Documents (*.docx;*.doc)|*.docx;*.doc|All Files (*.*)|*.*",
+                CheckFileExists = true
+            };
+
+            if (dialog.ShowDialog() != true) return;
+
+            string filePath = dialog.FileName;
+            string fileName = System.IO.Path.GetFileName(filePath);
+            string ext = System.IO.Path.GetExtension(filePath).ToLowerInvariant();
+
+            var fi = new System.IO.FileInfo(filePath);
+            if (fi.Length > 20 * 1024 * 1024)
+            {
+                ShowBanner("Selected file is too large. Script size must be under 20 MB.", isError: true);
                 return;
             }
 
-            if (leads == null || leads.Count == 0)
+            string fileSize = $"{fi.Length / 1024.0:F1} KB";
+            string scriptContent;
+            bool isText = ext == ".txt" || ext == ".md" || ext == ".rtf";
+
+            try
             {
-                ShowBanner("No data rows found in the selected file.", isError: true);
+                if (isText)
+                {
+                    scriptContent = await System.IO.File.ReadAllTextAsync(filePath);
+                }
+                else
+                {
+                    byte[] bytes = await System.IO.File.ReadAllBytesAsync(filePath);
+                    scriptContent = Convert.ToBase64String(bytes);
+                }
+            }
+            catch (Exception ex)
+            {
+                ShowBanner($"Failed to read script file: {ex.Message}", isError: true);
                 return;
             }
 
-            ShowBanner($"Uploading {leads.Count} leads for '{client.FullName}'…", isError: false);
-
-            var (ok, msg, _) = await ApiService.Instance.UploadClientFileAsync(
-                client.Id, fileInfo.Name, sizeDisplay, leads);
-
-            if (ok)
+            IsLoading = true;
+            try
             {
-                client.IsExpanded = true;
-                ShowBanner($"✓ {leads.Count} leads uploaded to '{client.FullName}' from '{fileInfo.Name}'.", isError: false);
-                await LoadClientsAsync(preserveBanner: true);
+                var (success, msg, data) = await ApiService.Instance.SaveClientScriptAsync(client.Id, fileName, fileSize, ext, scriptContent);
+                if (success)
+                {
+                    client.ScriptName = fileName;
+                    client.ScriptSize = fileSize;
+                    client.ScriptType = ext;
+                    client.ScriptContent = scriptContent;
+                    client.ScriptUpdatedAt = DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss");
+                    client.HasScript = true;
+
+                    ShowBanner($"✓ Calling script '{fileName}' uploaded successfully for client {client.FullName}.", isError: false);
+                }
+                else
+                {
+                    ShowBanner(msg, isError: true);
+                }
             }
-            else
+            finally
             {
-                ShowBanner($"Upload failed: {msg}", isError: true);
+                IsLoading = false;
+            }
+        }
+
+        private async Task ExecutePreviewScriptAsync(ClientModel? client)
+        {
+            if (client == null) return;
+
+            // If content is not yet populated, fetch from API
+            if (string.IsNullOrEmpty(client.ScriptContent))
+            {
+                IsLoading = true;
+                try
+                {
+                    var (success, _, data) = await ApiService.Instance.GetClientScriptAsync(client.Id);
+                    if (success && data != null)
+                    {
+                        client.ScriptContent = data.ScriptContent;
+                    }
+                }
+                finally
+                {
+                    IsLoading = false;
+                }
+            }
+
+            // Open as independent, resizable Window
+            System.Windows.Application.Current.Dispatcher.Invoke(() =>
+            {
+                var win = new Views.ScriptViewerWindow(client, client.ScriptContent);
+                win.Show();
+            });
+        }
+
+        private async Task ExecuteRemoveScriptAsync(ClientModel? client)
+        {
+            if (client == null) return;
+
+            var result = System.Windows.MessageBox.Show(
+                $"Are you sure you want to remove the calling script '{client.ScriptName}' for client '{client.FullName}'?",
+                "Remove Script",
+                System.Windows.MessageBoxButton.YesNo,
+                System.Windows.MessageBoxImage.Question);
+
+            if (result != System.Windows.MessageBoxResult.Yes) return;
+
+            IsLoading = true;
+            try
+            {
+                var (success, msg) = await ApiService.Instance.DeleteClientScriptAsync(client.Id);
+                if (success)
+                {
+                    client.ScriptName = null;
+                    client.ScriptSize = null;
+                    client.ScriptType = null;
+                    client.ScriptContent = null;
+                    client.ScriptUpdatedAt = null;
+                    client.HasScript = false;
+
+                    if (IsScriptPreviewOpen && SelectedScriptClient?.Id == client.Id)
+                    {
+                        IsScriptPreviewOpen = false;
+                    }
+
+                    ShowBanner($"Calling script removed for client {client.FullName}.", isError: false);
+                }
+                else
+                {
+                    ShowBanner(msg, isError: true);
+                }
+            }
+            finally
+            {
+                IsLoading = false;
+            }
+        }
+
+        private void ExecuteCopyScriptText()
+        {
+            if (!string.IsNullOrEmpty(SelectedScriptContent))
+            {
+                if (IsScriptTextMode)
+                {
+                    System.Windows.Clipboard.SetText(SelectedScriptContent);
+                    ShowBanner("✓ Calling script copied to clipboard!", isError: false);
+                }
+                else
+                {
+                    ExecuteOpenScriptExternal();
+                }
+            }
+        }
+
+        private void ExecuteOpenScriptExternal()
+        {
+            if (SelectedScriptClient == null || string.IsNullOrEmpty(SelectedScriptContent)) return;
+
+            try
+            {
+                string fileName = SelectedScriptName;
+                if (string.IsNullOrWhiteSpace(fileName)) fileName = "Calling_Script.txt";
+
+                string tempFolder = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "LMS_Scripts");
+                System.IO.Directory.CreateDirectory(tempFolder);
+                string tempPath = System.IO.Path.Combine(tempFolder, fileName);
+
+                if (IsScriptTextMode)
+                {
+                    System.IO.File.WriteAllText(tempPath, SelectedScriptContent);
+                }
+                else
+                {
+                    byte[] bytes = Convert.FromBase64String(SelectedScriptContent);
+                    System.IO.File.WriteAllBytes(tempPath, bytes);
+                }
+
+                System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(tempPath)
+                {
+                    UseShellExecute = true
+                });
+            }
+            catch (Exception ex)
+            {
+                ShowBanner($"Could not open document: {ex.Message}", isError: true);
             }
         }
 
@@ -463,6 +1193,11 @@ namespace LeadManagement.Desktop.ViewModels
 
                 ShowBanner($"✓ File '{file.FileName}' and its leads were deleted.", isError: false);
                 await LoadClientsAsync(preserveBanner: true);
+                var updatedClient = Clients.FirstOrDefault(c => c.Id == file.ClientId);
+                if (updatedClient != null && updatedClient.IsExpanded)
+                {
+                    await LoadClientLeadsAsync(updatedClient);
+                }
             }
             else
             {
@@ -485,12 +1220,66 @@ namespace LeadManagement.Desktop.ViewModels
             _allPreviewLeads.Clear();
             FilteredPreviewLeads = new ObservableCollection<LeadModel>();
 
+            // Ensure Zoom is running in background while leads are being viewed
+            _ = Task.Run(() => ZoomPhoneService.EnsureZoomRunning());
+
             try
             {
                 var (ok, msg, data) = await ApiService.Instance.GetClientFileLeadsAsync(file.Id);
                 if (ok && data?.Leads != null)
                 {
                     _allPreviewLeads = data.Leads;
+
+                    var targetClientId = file.ClientId > 0 ? file.ClientId : (data.ClientId > 0 ? data.ClientId : 0);
+                    var client = Clients.FirstOrDefault(c => c.Id == targetClientId)
+                                 ?? Clients.FirstOrDefault(c => c.FullName.Equals(file.ClientName, StringComparison.OrdinalIgnoreCase));
+
+                    client?.UpdateAssignedAgentNames();
+
+                    var agentNames = new ObservableCollection<string> { "" };
+
+                    if (client?.AssignedAgents != null && client.AssignedAgents.Count > 0)
+                    {
+                        foreach (var a in client.AssignedAgents)
+                        {
+                            var name = !string.IsNullOrWhiteSpace(a.FullName) ? a.FullName.Trim() : a.Username.Trim();
+                            if (!string.IsNullOrWhiteSpace(name) && !agentNames.Contains(name))
+                            {
+                                agentNames.Add(name);
+                            }
+                        }
+                    }
+
+                    if (client?.AssignedAgentNames != null)
+                    {
+                        foreach (var name in client.AssignedAgentNames)
+                        {
+                            if (!string.IsNullOrWhiteSpace(name) && !agentNames.Contains(name.Trim()))
+                            {
+                                agentNames.Add(name.Trim());
+                            }
+                        }
+                    }
+
+                    foreach (var lead in _allPreviewLeads)
+                    {
+                        if (!string.IsNullOrWhiteSpace(lead.AssignedAgent) && !agentNames.Contains(lead.AssignedAgent.Trim()))
+                        {
+                            agentNames.Add(lead.AssignedAgent.Trim());
+                        }
+                    }
+
+                    if (client != null)
+                    {
+                        client.AssignedAgentNames = agentNames;
+                    }
+
+                    foreach (var lead in _allPreviewLeads)
+                    {
+                        lead.AvailableAgentOptions = agentNames;
+                        lead.OnFieldChanged = (l, field) => SyncLeadField(l, field);
+                    }
+
                     PreviewSubtitle  = $"{file.ClientName}  ·  {_allPreviewLeads.Count:N0} leads  ·  {file.FileSize}  ·  {file.FormattedDate}";
                     ApplyPreviewSearch();
                 }
@@ -511,6 +1300,464 @@ namespace LeadManagement.Desktop.ViewModels
             }
         }
 
+        // ----------------------------------------------------------------
+        // Centralized Masterlist: View all leads assigned to this client
+        // ----------------------------------------------------------------
+        private async Task ExecuteViewClientLeadsAsync(ClientModel? client)
+        {
+            if (client == null) return;
+
+            IsLoadingPreview = true;
+            IsPreviewOpen    = true;
+            PreviewTitle     = $"{client.FullName}'s Assigned Leads";
+            PreviewSubtitle  = $"{client.FullName}  ·  {client.TotalLeads:N0} leads assigned from Masterlist";
+            PreviewSearchText = string.Empty;
+            _allPreviewLeads.Clear();
+            FilteredPreviewLeads = new ObservableCollection<LeadModel>();
+
+            // Ensure Zoom is running in background while leads are being viewed
+            _ = Task.Run(() => ZoomPhoneService.EnsureZoomRunning());
+
+            try
+            {
+                var (ok, msg, leads) = await ApiService.Instance.GetClientLeadsAsync(client.Id);
+                if (ok && leads != null)
+                {
+                    _allPreviewLeads = leads;
+                    client.UpdateAssignedAgentNames();
+
+                    var agentNames = new ObservableCollection<string> { "" };
+
+                    if (client.AssignedAgents != null && client.AssignedAgents.Count > 0)
+                    {
+                        foreach (var a in client.AssignedAgents)
+                        {
+                            var name = !string.IsNullOrWhiteSpace(a.FullName) ? a.FullName.Trim() : a.Username.Trim();
+                            if (!string.IsNullOrWhiteSpace(name) && !agentNames.Contains(name))
+                            {
+                                agentNames.Add(name);
+                            }
+                        }
+                    }
+
+                    if (client.AssignedAgentNames != null)
+                    {
+                        foreach (var name in client.AssignedAgentNames)
+                        {
+                            if (!string.IsNullOrWhiteSpace(name) && !agentNames.Contains(name.Trim()))
+                            {
+                                agentNames.Add(name.Trim());
+                            }
+                        }
+                    }
+
+                    foreach (var lead in _allPreviewLeads)
+                    {
+                        if (!string.IsNullOrWhiteSpace(lead.AssignedAgent) && !agentNames.Contains(lead.AssignedAgent.Trim()))
+                        {
+                            agentNames.Add(lead.AssignedAgent.Trim());
+                        }
+                    }
+
+                    client.AssignedAgentNames = agentNames;
+
+                    foreach (var lead in _allPreviewLeads)
+                    {
+                        lead.AvailableAgentOptions = agentNames;
+                        lead.OnFieldChanged = (l, field) => SyncLeadField(l, field);
+                    }
+
+                    PreviewSubtitle  = $"{client.FullName}  ·  {_allPreviewLeads.Count:N0} leads assigned from Masterlist";
+                    ApplyPreviewSearch();
+                }
+                else
+                {
+                    ShowBanner($"Could not load client leads: {msg}", isError: true);
+                    IsPreviewOpen = false;
+                }
+            }
+            catch (Exception ex)
+            {
+                ShowBanner($"Preview error: {ex.Message}", isError: true);
+                IsPreviewOpen = false;
+            }
+            finally
+            {
+                IsLoadingPreview = false;
+            }
+        }
+
+        private async Task ExecuteExportClientLeadsAsync(ClientModel? client)
+        {
+            if (client == null) return;
+            var (ok, msg, leads) = await ApiService.Instance.GetClientLeadsAsync(client.Id);
+            if (!ok || leads == null || leads.Count == 0)
+            {
+                ShowBanner(string.IsNullOrWhiteSpace(msg) ? "No leads to export for this client." : msg, isError: true);
+                return;
+            }
+
+            var saveDlg = new SaveFileDialog
+            {
+                FileName = $"{client.FullName}_Leads_{DateTime.Now:yyyyMMdd_HHmmss}.xlsx",
+                Filter = "Excel Workbook (*.xlsx)|*.xlsx",
+                Title = "Export Client Leads to Excel"
+            };
+
+            if (saveDlg.ShowDialog() != true) return;
+
+            var savePath = saveDlg.FileName;
+            try
+            {
+                await Task.Run(() => WriteLeadsToFile(savePath, "Leads", leads, isCsv: false, System.Threading.CancellationToken.None));
+
+                ShowBanner($"Successfully exported {leads.Count:N0} leads for {client.FullName}!");
+            }
+            catch (Exception ex)
+            {
+                ShowBanner($"Export failed: {ex.Message}", isError: true);
+            }
+        }
+
+        private static void WriteLeadsToFile(string savePath, string sheetName, IList<LeadModel> leads, bool isCsv, System.Threading.CancellationToken ct)
+        {
+            var headers = new[]
+            {
+                "DATE", "CALL DISPOSITION", "AGENT", "NOTES", "# OF CALL",
+                "CELL NUMBER", "BUSINESS NAME", "TITLE", "CONTACT NAME", "EMAIL",
+                "ADDRESS", "CITY", "COUNTY", "STATE", "ZIP CODE", "FAX",
+                "ANNUAL SALES", "NUMBER OF EMPLOYEES", "WEBSITE", "SIC CODE",
+                "SIC DESCRIPTION", "NAICS CODE", "NAICS DESCRIPTION"
+            };
+
+            if (isCsv)
+            {
+                using var writer = new StreamWriter(savePath, false, System.Text.Encoding.UTF8);
+                static string EscapeCsv(string? val)
+                {
+                    if (val == null) return "";
+                    if (val.Contains(',') || val.Contains('"') || val.Contains('\n') || val.Contains('\r'))
+                        return $"\"{val.Replace("\"", "\"\"")}\"";
+                    return val;
+                }
+
+                writer.WriteLine(string.Join(",", headers.Select(EscapeCsv)));
+                foreach (var lead in leads)
+                {
+                    ct.ThrowIfCancellationRequested();
+                    var rowVals = new[]
+                    {
+                        lead.CallDate, lead.CallDisposition, lead.AssignedAgent, lead.Notes, lead.CallCount.ToString(),
+                        lead.CellNumber, lead.BusinessName, lead.Title, lead.ContactName, lead.Email,
+                        lead.Address, lead.City, lead.County, lead.State, lead.ZipCode, lead.Fax,
+                        lead.AnnualSales, lead.NumberOfEmployees, lead.Website, lead.SicCode,
+                        lead.SicDescription, lead.NaicsCode, lead.NaicsDescription
+                    };
+                    writer.WriteLine(string.Join(",", rowVals.Select(EscapeCsv)));
+                }
+                return;
+            }
+
+            using var workbook = new XLWorkbook();
+            var ws = workbook.Worksheets.Add(sheetName);
+
+            for (int col = 0; col < headers.Length; col++)
+            {
+                var cell = ws.Cell(1, col + 1);
+                cell.Value = headers[col];
+                cell.Style.Font.Bold = true;
+                cell.Style.Font.FontColor = XLColor.White;
+                cell.Style.Fill.BackgroundColor = XLColor.FromHtml("#0F172A");
+                cell.Style.Alignment.Horizontal = XLAlignmentHorizontalValues.Center;
+            }
+
+            int row = 2;
+            foreach (var lead in leads)
+            {
+                ct.ThrowIfCancellationRequested();
+                ws.Cell(row, 1).SetValue(lead.CallDate ?? string.Empty);
+                ws.Cell(row, 2).SetValue(lead.CallDisposition ?? string.Empty);
+                ws.Cell(row, 3).SetValue(lead.AssignedAgent ?? string.Empty);
+                ws.Cell(row, 4).SetValue(lead.Notes ?? string.Empty);
+                ws.Cell(row, 5).SetValue(lead.CallCount);
+                ws.Cell(row, 6).SetValue(lead.CellNumber ?? string.Empty);
+                ws.Cell(row, 7).SetValue(lead.BusinessName ?? string.Empty);
+                ws.Cell(row, 8).SetValue(lead.Title ?? string.Empty);
+                ws.Cell(row, 9).SetValue(lead.ContactName ?? string.Empty);
+                ws.Cell(row, 10).SetValue(lead.Email ?? string.Empty);
+                ws.Cell(row, 11).SetValue(lead.Address ?? string.Empty);
+                ws.Cell(row, 12).SetValue(lead.City ?? string.Empty);
+                ws.Cell(row, 13).SetValue(lead.County ?? string.Empty);
+                ws.Cell(row, 14).SetValue(lead.State ?? string.Empty);
+                ws.Cell(row, 15).SetValue(lead.ZipCode ?? string.Empty);
+                ws.Cell(row, 16).SetValue(lead.Fax ?? string.Empty);
+                ws.Cell(row, 17).SetValue(lead.AnnualSales ?? string.Empty);
+                ws.Cell(row, 18).SetValue(lead.NumberOfEmployees ?? string.Empty);
+                ws.Cell(row, 19).SetValue(lead.Website ?? string.Empty);
+                ws.Cell(row, 20).SetValue(lead.SicCode ?? string.Empty);
+                ws.Cell(row, 21).SetValue(lead.SicDescription ?? string.Empty);
+                ws.Cell(row, 22).SetValue(lead.NaicsCode ?? string.Empty);
+                ws.Cell(row, 23).SetValue(lead.NaicsDescription ?? string.Empty);
+                row++;
+            }
+
+            ws.Columns().AdjustToContents();
+            workbook.SaveAs(savePath);
+        }
+
+        // ----------------------------------------------------------------
+        // Assigned Client Lists (List 01, List 02, ...): View, Export, Delete
+        // ----------------------------------------------------------------
+        private async Task ExecuteViewClientListAsync(ClientListModel? list)
+        {
+            if (list == null) return;
+
+            IsLoadingPreview  = true;
+            IsPreviewOpen     = true;
+            PreviewTitle      = $"{list.ClientName} — {list.ListName}";
+            PreviewSubtitle   = $"{list.ClientName}  ·  {list.ListName}  ·  {list.TotalLeads:N0} leads  ·  {list.FormattedDate}";
+            PreviewSearchText = string.Empty;
+            _allPreviewLeads.Clear();
+            FilteredPreviewLeads = new ObservableCollection<LeadModel>();
+
+            _ = Task.Run(() => ZoomPhoneService.EnsureZoomRunning());
+
+            try
+            {
+                var (ok, msg, data) = await ApiService.Instance.GetClientListLeadsAsync(list.Id);
+                if (ok && data?.Leads != null)
+                {
+                    _allPreviewLeads = data.Leads;
+
+                    var targetClientId = list.ClientId > 0 ? list.ClientId : data.ClientId;
+                    var client = Clients.FirstOrDefault(c => c.Id == targetClientId)
+                                 ?? Clients.FirstOrDefault(c => c.FullName.Equals(list.ClientName, StringComparison.OrdinalIgnoreCase));
+
+                    client?.UpdateAssignedAgentNames();
+
+                    var agentNames = new ObservableCollection<string> { "" };
+
+                    if (client?.AssignedAgents != null && client.AssignedAgents.Count > 0)
+                    {
+                        foreach (var a in client.AssignedAgents)
+                        {
+                            var name = !string.IsNullOrWhiteSpace(a.FullName) ? a.FullName.Trim() : a.Username.Trim();
+                            if (!string.IsNullOrWhiteSpace(name) && !agentNames.Contains(name))
+                                agentNames.Add(name);
+                        }
+                    }
+
+                    if (client?.AssignedAgentNames != null)
+                    {
+                        foreach (var name in client.AssignedAgentNames)
+                        {
+                            if (!string.IsNullOrWhiteSpace(name) && !agentNames.Contains(name.Trim()))
+                                agentNames.Add(name.Trim());
+                        }
+                    }
+
+                    foreach (var lead in _allPreviewLeads)
+                    {
+                        if (!string.IsNullOrWhiteSpace(lead.AssignedAgent) && !agentNames.Contains(lead.AssignedAgent.Trim()))
+                            agentNames.Add(lead.AssignedAgent.Trim());
+                    }
+
+                    if (client != null)
+                        client.AssignedAgentNames = agentNames;
+
+                    foreach (var lead in _allPreviewLeads)
+                    {
+                        lead.AvailableAgentOptions = agentNames;
+                        lead.OnFieldChanged = (l, field) => SyncLeadField(l, field);
+                    }
+
+                    PreviewSubtitle = $"{list.ClientName}  ·  {list.ListName}  ·  {_allPreviewLeads.Count:N0} leads  ·  {list.FormattedDate}";
+                    ApplyPreviewSearch();
+                }
+                else
+                {
+                    ShowBanner($"Could not load list leads: {msg}", isError: true);
+                    IsPreviewOpen = false;
+                }
+            }
+            catch (Exception ex)
+            {
+                ShowBanner($"Preview error: {ex.Message}", isError: true);
+                IsPreviewOpen = false;
+            }
+            finally
+            {
+                IsLoadingPreview = false;
+            }
+        }
+
+        private async Task ExecuteExportClientListAsync(ClientListModel? list)
+        {
+            if (list == null) return;
+
+            var clientDisplayName = !string.IsNullOrWhiteSpace(list.ClientName)
+                ? list.ClientName
+                : (Clients.FirstOrDefault(c => c.Id == list.ClientId)?.FullName ?? $"Client {list.ClientId}");
+
+            var sfd = new SaveFileDialog
+            {
+                Title = $"Export {clientDisplayName} {list.ListName}",
+                FileName = $"{clientDisplayName} {list.ListName}.xlsx",
+                Filter = "Excel Workbook (*.xlsx)|*.xlsx|CSV File (*.csv)|*.csv",
+                FilterIndex = 1
+            };
+
+            if (sfd.ShowDialog() != true) return;
+
+            var savePath = sfd.FileName;
+            var isSaveCsv = savePath.EndsWith(".csv", StringComparison.OrdinalIgnoreCase);
+
+            _loadingCts?.Dispose();
+            _loadingCts = new System.Threading.CancellationTokenSource();
+            var ct = _loadingCts.Token;
+
+            LoadingModalTitle   = "Exporting Assigned List";
+            LoadingModalMessage = $"Fetching leads for '{clientDisplayName} {list.ListName}'...";
+            LoadingModalDetail  = "Retrieving real-time dispositions, call counts, and agent notes...";
+            IsLoadingModalOpen  = true;
+
+            try
+            {
+                var (ok, msg, data) = await ApiService.Instance.GetClientListLeadsAsync(list.Id, ct);
+                if (!ok || data?.Leads == null)
+                {
+                    if (ct.IsCancellationRequested) return;
+                    ShowBanner($"Export failed: {msg}", isError: true);
+                    return;
+                }
+
+                var leads = data.Leads;
+                if (leads.Count == 0)
+                {
+                    ShowBanner($"No leads found in {list.ListName} to export.", isError: true);
+                    return;
+                }
+
+                LoadingModalMessage = $"Writing {leads.Count:N0} records to '{Path.GetFileName(savePath)}'...";
+                LoadingModalDetail  = "Building formatted spreadsheet with updated CRM columns...";
+
+                await Task.Run(() => WriteLeadsToFile(savePath, list.ListName, leads, isSaveCsv, ct), ct);
+
+                _ = ApiService.Instance.LogActivityAsync(
+                    "EXPORT",
+                    "Exported Assigned List",
+                    $"Exported {leads.Count:N0} leads from '{clientDisplayName} {list.ListName}' to {Path.GetFileName(savePath)}",
+                    leads.Count
+                );
+
+                ShowBanner($"✓ Exported {leads.Count:N0} leads to '{Path.GetFileName(savePath)}'.", isError: false);
+            }
+            catch (OperationCanceledException)
+            {
+                try { if (File.Exists(savePath)) File.Delete(savePath); } catch { }
+                ShowBanner("Export cancelled by user.", isError: false);
+            }
+            catch (Exception ex)
+            {
+                ShowBanner($"Export error: {ex.Message}", isError: true);
+            }
+            finally
+            {
+                IsLoadingModalOpen = false;
+            }
+        }
+
+        private async Task ExecuteDeleteClientListAsync(ClientListModel? list)
+        {
+            if (list == null) return;
+
+            var clientDisplayName = !string.IsNullOrWhiteSpace(list.ClientName)
+                ? list.ClientName
+                : (Clients.FirstOrDefault(c => c.Id == list.ClientId)?.FullName ?? $"Client {list.ClientId}");
+
+            var confirm = System.Windows.MessageBox.Show(
+                $"Delete '{list.ListName}' from {clientDisplayName}?\n\nThis will unassign all {list.TotalLeads:N0} lead(s) in this list from {clientDisplayName} (the leads will remain in the Lead Masterlist).",
+                "Delete Assigned List",
+                System.Windows.MessageBoxButton.YesNo,
+                System.Windows.MessageBoxImage.Warning);
+
+            if (confirm != System.Windows.MessageBoxResult.Yes) return;
+
+            var (ok, msg) = await ApiService.Instance.DeleteClientListAsync(list.Id);
+            if (ok)
+            {
+                if (IsPreviewOpen && PreviewTitle.Contains(list.ListName))
+                    ExecuteClosePreview();
+
+                ShowBanner($"✓ '{list.ListName}' removed from {clientDisplayName} and leads unassigned.", isError: false);
+                await LoadClientsAsync(preserveBanner: true);
+            }
+            else
+            {
+                ShowBanner($"Delete failed: {msg}", isError: true);
+            }
+        }
+
+        private void ExecuteOpenRenameClientList(ClientListModel? list)
+        {
+            if (list == null) return;
+
+            var clientDisplayName = !string.IsNullOrWhiteSpace(list.ClientName)
+                ? list.ClientName
+                : (Clients.FirstOrDefault(c => c.Id == list.ClientId)?.FullName ?? $"Client {list.ClientId}");
+
+            _renamingList = list;
+            RenameListError = string.Empty;
+            RenameListName = list.ListName;
+            RenameListSubtitle = $"Rename assigned list for {clientDisplayName} ({list.FormattedLeadCount}).";
+            IsRenameListModalOpen = true;
+        }
+
+        private async Task ExecuteConfirmRenameListAsync()
+        {
+            if (_renamingList == null) return;
+
+            var trimmedName = (RenameListName ?? string.Empty).Trim();
+            if (string.IsNullOrWhiteSpace(trimmedName))
+            {
+                RenameListError = "Please enter a name for this list.";
+                return;
+            }
+
+            if (trimmedName.Length > 100)
+            {
+                RenameListError = "List name must be 100 characters or fewer.";
+                return;
+            }
+
+            IsRenamingList = true;
+            RenameListError = string.Empty;
+            try
+            {
+                var (ok, msg) = await ApiService.Instance.RenameClientListAsync(_renamingList.Id, trimmedName);
+                if (ok)
+                {
+                    var oldName = _renamingList.ListName;
+                    IsRenameListModalOpen = false;
+                    _renamingList = null;
+                    ShowBanner($"✓ Renamed '{oldName}' to '{trimmedName}'.", isError: false);
+                    await LoadClientsAsync(preserveBanner: true);
+                }
+                else
+                {
+                    RenameListError = msg;
+                }
+            }
+            catch (Exception ex)
+            {
+                RenameListError = ex.Message;
+            }
+            finally
+            {
+                IsRenamingList = false;
+            }
+        }
+
         private void ApplyPreviewSearch()
         {
             var q = PreviewSearchText?.Trim() ?? string.Empty;
@@ -523,6 +1770,10 @@ namespace LeadManagement.Desktop.ViewModels
                 var filtered = _allPreviewLeads.Where(l =>
                     (l.BusinessName?.Contains(q, StringComparison.OrdinalIgnoreCase) == true) ||
                     (l.ContactName?.Contains(q, StringComparison.OrdinalIgnoreCase) == true) ||
+                    (l.Email?.Contains(q, StringComparison.OrdinalIgnoreCase) == true) ||
+                    (l.AssignedAgent?.Contains(q, StringComparison.OrdinalIgnoreCase) == true) ||
+                    (l.CallDisposition?.Contains(q, StringComparison.OrdinalIgnoreCase) == true) ||
+                    (l.Notes?.Contains(q, StringComparison.OrdinalIgnoreCase) == true) ||
                     (l.City?.Contains(q, StringComparison.OrdinalIgnoreCase) == true) ||
                     (l.State?.Contains(q, StringComparison.OrdinalIgnoreCase) == true) ||
                     (l.CellNumber?.Contains(q, StringComparison.OrdinalIgnoreCase) == true) ||
@@ -537,6 +1788,28 @@ namespace LeadManagement.Desktop.ViewModels
             PreviewSearchText = string.Empty;
             _allPreviewLeads.Clear();
             FilteredPreviewLeads = new ObservableCollection<LeadModel>();
+        }
+
+        private void ExecuteCallLead(LeadModel? lead)
+        {
+            if (lead == null) return;
+
+            if (string.IsNullOrWhiteSpace(lead.CellNumber))
+            {
+                ShowBanner("Please provide a phone number before calling.", isError: true);
+                return;
+            }
+
+            var (success, error) = ZoomPhoneService.Dial(lead.CellNumber);
+            if (!success)
+            {
+                ShowBanner(error ?? "Could not initiate call via Zoom.", isError: true);
+                return;
+            }
+
+            // Auto-increment the call count as recommended by manager
+            lead.CallCount++;
+            ShowBanner($"✓ Calling {lead.CellNumber} via Zoom Phone. Call count updated to {lead.CallCount}.", isError: false);
         }
 
         // ----------------------------------------------------------------
@@ -620,7 +1893,7 @@ namespace LeadManagement.Desktop.ViewModels
         // ----------------------------------------------------------------
         private void ExecuteDismissBanner() => IsBannerVisible = false;
 
-        private void ShowBanner(string message, bool isError)
+        private void ShowBanner(string message, bool isError = false)
         {
             StatusBannerMessage = message;
             IsBannerError       = isError;
@@ -640,6 +1913,27 @@ namespace LeadManagement.Desktop.ViewModels
             _agentSelectionMap[client.Id] = new ObservableCollection<AgentSelectionItem>(
                 items.Cast<AgentSelectionItem>()
             );
+
+            var agentNames = new ObservableCollection<string> { "" };
+            if (client.AssignedAgents != null)
+            {
+                foreach (var agent in client.AssignedAgents)
+                {
+                    if (!string.IsNullOrWhiteSpace(agent.FullName))
+                    {
+                        agentNames.Add(agent.FullName);
+                    }
+                }
+            }
+            client.AssignedAgentNames = agentNames;
+
+            if (client.Leads != null)
+            {
+                foreach (var lead in client.Leads)
+                {
+                    lead.AvailableAgentOptions = client.AssignedAgentNames;
+                }
+            }
         }
 
 
@@ -647,86 +1941,79 @@ namespace LeadManagement.Desktop.ViewModels
         // ----------------------------------------------------------------
         // File parsing (reused from ImportLeadsViewModel)
         // ----------------------------------------------------------------
-        private static List<LeadModel> ParseCsvFile(string path)
+        /// <summary>
+        /// Parses a CSV file into LeadModel records. Checks the cancellation token on each row
+        /// so the user can abort large files immediately without waiting or throwing unhandled exceptions.
+        /// </summary>
+        private static List<LeadModel>? ParseCsvFile(string path, CancellationToken ct = default)
         {
+            LogInfo($"[ParseCsv] Starting parse for file: '{Path.GetFileName(path)}'");
+            if (ct.IsCancellationRequested) return null;
+
             var records = new List<LeadModel>();
-            var lines   = File.ReadAllLines(path);
+            var lines   = LeadColumnMatcher.ReadAllLinesShared(path);
             if (lines.Length <= 1) return records;
 
-            var headers = SplitCsvLine(lines[0])
-                .Select(h => h.Trim().ToLowerInvariant().Replace("_", " ")).ToList();
-
-            int GetCol(params string[] aliases)
-            {
-                for (int i = 0; i < headers.Count; i++)
-                    foreach (var a in aliases)
-                        if (headers[i].Equals(a, StringComparison.OrdinalIgnoreCase) ||
-                            headers[i].Contains(a, StringComparison.OrdinalIgnoreCase))
-                            return i;
-                return -1;
-            }
-
-            int idxBusiness = GetCol("business name","company","business");
-            int idxAddress  = GetCol("address","street");
-            int idxCity     = GetCol("city");
-            int idxCounty   = GetCol("county");
-            int idxState    = GetCol("state");
-            int idxZip      = GetCol("zip code","zip","postal");
-            int idxCell     = GetCol("cell number","cell","phone","telephone","mobile");
-            int idxFax      = GetCol("fax");
-            int idxSales    = GetCol("annual sales","sales");
-            int idxEmp      = GetCol("number of employee","employees");
-            int idxTitle    = GetCol("title","job title");
-            int idxContact  = GetCol("contact name","contact","name");
-            int idxWeb      = GetCol("website","web","url","site");
-            int idxSicCode  = GetCol("sic code","sic");
-            int idxSicDesc  = GetCol("sic description","sic desc");
-            int idxNaics    = GetCol("naics code","naics");
-            int idxNaicsD   = GetCol("naics description","naics desc");
-
-            string SafeGet(string[] parts, int idx, int fallback, string def = "")
-            {
-                int t = idx >= 0 ? idx : fallback;
-                if (t >= 0 && t < parts.Length)
-                { var v = parts[t].Trim(); return string.IsNullOrEmpty(v) ? def : v; }
-                return def;
-            }
+            var rawHeaders = SplitCsvLine(lines[0]).Select(h => h.Trim()).ToList();
+            var mapping = LeadColumnMatcher.MapColumns(rawHeaders);
 
             int rowId = 1;
             foreach (var line in lines.Skip(1))
             {
+                // Immediate cooperative cancellation check
+                if (ct.IsCancellationRequested)
+                {
+                    LogInfo($"[ParseCsv] Cancelled at row {rowId}. Aborting parse.");
+                    return null;
+                }
+
                 if (string.IsNullOrWhiteSpace(line)) continue;
                 var parts = SplitCsvLine(line);
-                records.Add(new LeadModel
+                if (parts.All(string.IsNullOrWhiteSpace)) continue;
+
+                var lead = LeadColumnMatcher.BuildLead(parts, mapping, rowId++, "New Lead");
+                if (lead.BusinessName.Equals("business name", StringComparison.OrdinalIgnoreCase) ||
+                    lead.BusinessName.Equals("business", StringComparison.OrdinalIgnoreCase))
                 {
-                    Id               = rowId++,
-                    BusinessName     = SafeGet(parts, idxBusiness, 0, "Unnamed Business"),
-                    Address          = SafeGet(parts, idxAddress,  1),
-                    City             = SafeGet(parts, idxCity,     2),
-                    County           = SafeGet(parts, idxCounty,   3),
-                    State            = SafeGet(parts, idxState,    4, "NE"),
-                    ZipCode          = SafeGet(parts, idxZip,      5),
-                    CellNumber       = SafeGet(parts, idxCell,     6),
-                    Fax              = SafeGet(parts, idxFax,      7),
-                    AnnualSales      = SafeGet(parts, idxSales,    8, "Less than 500,000"),
-                    NumberOfEmployees= SafeGet(parts, idxEmp,      9, "1 to 4"),
-                    Title            = SafeGet(parts, idxTitle,   10),
-                    ContactName      = SafeGet(parts, idxContact, 11),
-                    Website          = SafeGet(parts, idxWeb,     12),
-                    SicCode          = SafeGet(parts, idxSicCode, 13, "58120000"),
-                    SicDescription   = SafeGet(parts, idxSicDesc, 14, "EATING PLACES"),
-                    NaicsCode        = SafeGet(parts, idxNaics,   15, "722511"),
-                    NaicsDescription = SafeGet(parts, idxNaicsD,  16, "RESTAURANTS"),
-                    Status           = "New Lead"
-                });
+                    continue; // Skip repeated header row
+                }
+
+                if (mapping.CallDateIndex >= 0 && mapping.CallDateIndex < parts.Length)
+                    lead.CallDate = parts[mapping.CallDateIndex].Trim();
+                if (mapping.CallDispositionIndex >= 0 && mapping.CallDispositionIndex < parts.Length)
+                    lead.CallDisposition = parts[mapping.CallDispositionIndex].Trim();
+                if (mapping.AssignedAgentIndex >= 0 && mapping.AssignedAgentIndex < parts.Length)
+                    lead.AssignedAgent = parts[mapping.AssignedAgentIndex].Trim();
+                if (mapping.NotesIndex >= 0 && mapping.NotesIndex < parts.Length)
+                    lead.Notes = parts[mapping.NotesIndex].Trim();
+                if (mapping.CallCountIndex >= 0 && mapping.CallCountIndex < parts.Length)
+                {
+                    var rawCalls = parts[mapping.CallCountIndex].Trim();
+                    lead.CallCount = int.TryParse(rawCalls, out var cc) && cc > 0 ? cc : 1;
+                }
+                else
+                {
+                    lead.CallCount = 1;
+                }
+
+                records.Add(lead);
             }
+
+            LogInfo($"[ParseCsv] Successfully parsed {records.Count:N0} leads.");
             return records;
         }
 
-        private static List<LeadModel> ParseExcelFile(string path)
+        /// <summary>
+        /// Parses an Excel file (.xlsx/.xls) into LeadModel records. Checks the cancellation token
+        /// on each row so the user can abort immediately.
+        /// </summary>
+        private static List<LeadModel>? ParseExcelFile(string path, CancellationToken ct = default)
         {
+            LogInfo($"[ParseExcel] Starting parse for file: '{Path.GetFileName(path)}'");
+            if (ct.IsCancellationRequested) return null;
+
             var records = new List<LeadModel>();
-            using var workbook   = new XLWorkbook(path);
+            using var workbook   = LeadColumnMatcher.OpenWorkbookShared(path);
             var worksheet        = workbook.Worksheets.First();
             var usedRange        = worksheet.RangeUsed();
             if (usedRange == null) return records;
@@ -734,51 +2021,23 @@ namespace LeadManagement.Desktop.ViewModels
             var rows = usedRange.RowsUsed().ToList();
             if (rows.Count <= 1) return records;
 
-            var headers = rows[0].Cells()
-                .Select(c => (c.IsEmpty() ? string.Empty : c.GetFormattedString()).Trim().ToLowerInvariant().Replace("_", " "))
+            var rawHeaders = rows[0].Cells()
+                .Select(c => (c.IsEmpty() ? string.Empty : c.GetFormattedString()).Trim())
                 .ToList();
 
-            int GetCol(params string[] aliases)
-            {
-                for (int i = 0; i < headers.Count; i++)
-                    foreach (var a in aliases)
-                        if (headers[i].Equals(a, StringComparison.OrdinalIgnoreCase) ||
-                            headers[i].Contains(a, StringComparison.OrdinalIgnoreCase))
-                            return i;
-                return -1;
-            }
-
-            int idxBusiness = GetCol("business name","company","business");
-            int idxAddress  = GetCol("address","street");
-            int idxCity     = GetCol("city");
-            int idxCounty   = GetCol("county");
-            int idxState    = GetCol("state");
-            int idxZip      = GetCol("zip code","zip","postal");
-            int idxCell     = GetCol("cell number","cell","phone","telephone","mobile");
-            int idxFax      = GetCol("fax");
-            int idxSales    = GetCol("annual sales","sales");
-            int idxEmp      = GetCol("number of employee","employees");
-            int idxTitle    = GetCol("title","job title");
-            int idxContact  = GetCol("contact name","contact","name");
-            int idxWeb      = GetCol("website","web","url","site");
-            int idxSicCode  = GetCol("sic code","sic");
-            int idxSicDesc  = GetCol("sic description","sic desc");
-            int idxNaics    = GetCol("naics code","naics");
-            int idxNaicsD   = GetCol("naics description","naics desc");
-
-            string SafeGet(string[] parts, int idx, int fallback, string def = "")
-            {
-                int t = idx >= 0 ? idx : fallback;
-                if (t >= 0 && t < parts.Length)
-                { var v = parts[t].Trim(); return string.IsNullOrEmpty(v) ? def : v; }
-                return def;
-            }
-
-            int colCount = headers.Count;
-            int rowId    = 1;
+            var mapping = LeadColumnMatcher.MapColumns(rawHeaders);
+            int colCount = rawHeaders.Count;
+            int rowId = 1;
 
             foreach (var row in rows.Skip(1))
             {
+                // Immediate cooperative cancellation check
+                if (ct.IsCancellationRequested)
+                {
+                    LogInfo($"[ParseExcel] Cancelled at row {rowId}. Aborting parse.");
+                    return null;
+                }
+
                 var parts = Enumerable.Range(1, colCount).Select(col =>
                 {
                     var cell = row.Cell(col);
@@ -791,29 +2050,35 @@ namespace LeadManagement.Desktop.ViewModels
 
                 if (parts.All(string.IsNullOrWhiteSpace)) continue;
 
-                records.Add(new LeadModel
+                var lead = LeadColumnMatcher.BuildLead(parts, mapping, rowId++, "New Lead");
+                if (lead.BusinessName.Equals("business name", StringComparison.OrdinalIgnoreCase) ||
+                    lead.BusinessName.Equals("business", StringComparison.OrdinalIgnoreCase))
                 {
-                    Id               = rowId++,
-                    BusinessName     = SafeGet(parts, idxBusiness, 0, "Unnamed Business"),
-                    Address          = SafeGet(parts, idxAddress,  1),
-                    City             = SafeGet(parts, idxCity,     2),
-                    County           = SafeGet(parts, idxCounty,   3),
-                    State            = SafeGet(parts, idxState,    4, "NE"),
-                    ZipCode          = SafeGet(parts, idxZip,      5),
-                    CellNumber       = SafeGet(parts, idxCell,     6),
-                    Fax              = SafeGet(parts, idxFax,      7),
-                    AnnualSales      = SafeGet(parts, idxSales,    8, "Less than 500,000"),
-                    NumberOfEmployees= SafeGet(parts, idxEmp,      9, "1 to 4"),
-                    Title            = SafeGet(parts, idxTitle,   10),
-                    ContactName      = SafeGet(parts, idxContact, 11),
-                    Website          = SafeGet(parts, idxWeb,     12),
-                    SicCode          = SafeGet(parts, idxSicCode, 13, "58120000"),
-                    SicDescription   = SafeGet(parts, idxSicDesc, 14, "EATING PLACES"),
-                    NaicsCode        = SafeGet(parts, idxNaics,   15, "722511"),
-                    NaicsDescription = SafeGet(parts, idxNaicsD,  16, "RESTAURANTS"),
-                    Status           = "New Lead"
-                });
+                    continue; // Skip repeated header row
+                }
+
+                if (mapping.CallDateIndex >= 0 && mapping.CallDateIndex < parts.Length)
+                    lead.CallDate = parts[mapping.CallDateIndex].Trim();
+                if (mapping.CallDispositionIndex >= 0 && mapping.CallDispositionIndex < parts.Length)
+                    lead.CallDisposition = parts[mapping.CallDispositionIndex].Trim();
+                if (mapping.AssignedAgentIndex >= 0 && mapping.AssignedAgentIndex < parts.Length)
+                    lead.AssignedAgent = parts[mapping.AssignedAgentIndex].Trim();
+                if (mapping.NotesIndex >= 0 && mapping.NotesIndex < parts.Length)
+                    lead.Notes = parts[mapping.NotesIndex].Trim();
+                if (mapping.CallCountIndex >= 0 && mapping.CallCountIndex < parts.Length)
+                {
+                    var rawCalls = parts[mapping.CallCountIndex].Trim();
+                    lead.CallCount = int.TryParse(rawCalls, out var cc) && cc > 0 ? cc : 1;
+                }
+                else
+                {
+                    lead.CallCount = 1;
+                }
+
+                records.Add(lead);
             }
+
+            LogInfo($"[ParseExcel] Successfully parsed {records.Count:N0} leads.");
             return records;
         }
 

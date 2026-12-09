@@ -5,6 +5,8 @@
  * Manages Client records, uploaded files per client, and agent assignments.
  */
 
+require_once __DIR__ . '/../core/ActivityLogger.php';
+
 class ClientController
 {
     private PDO $db;
@@ -17,83 +19,84 @@ class ClientController
     /**
      * GET /clients
      * 
-     * Returns clients with their files and assigned agents.
-     * If 'agent_id' or 'user_id' query param is provided, returns only clients assigned to that agent.
+     * Returns all clients with their files and assigned agents.
      */
     public function index(): void
     {
-        $agentId = isset($_GET['agent_id']) ? (int) $_GET['agent_id'] : (isset($_GET['user_id']) ? (int) $_GET['user_id'] : 0);
-
-        if ($agentId > 0) {
+        $agentId = isset($_GET['agent_id']) ? (int)$_GET['agent_id'] : (isset($_GET['user_id']) ? (int)$_GET['user_id'] : null);
+        if ($agentId && $agentId > 0) {
             $stmt = $this->db->prepare("
-                SELECT c.id, c.first_name, c.last_name, c.created_at, c.updated_at, ca.assigned_at
+                SELECT c.id, c.first_name, c.last_name, c.script_name, c.script_size, c.script_type, c.script_updated_at, c.created_at, c.updated_at
                 FROM `clients` c
                 INNER JOIN `client_agents` ca ON c.id = ca.client_id
                 WHERE ca.user_id = ?
                 ORDER BY c.id DESC
             ");
             $stmt->execute([$agentId]);
-            $clients = $stmt->fetchAll();
         } else {
             $stmt = $this->db->query("
-                SELECT id, first_name, last_name, created_at, updated_at
+                SELECT id, first_name, last_name, script_name, script_size, script_type, script_updated_at, created_at, updated_at
                 FROM `clients`
                 ORDER BY `id` DESC
             ");
-            $clients = $stmt->fetchAll();
         }
+        $clients = $stmt->fetchAll();
 
-        if (empty($clients)) {
-            Response::success([], 'Clients retrieved successfully');
-            return;
-        }
-
-        $clientIds = array_column($clients, 'id');
-        $placeholders = implode(',', array_fill(0, count($clientIds), '?'));
-
-        // 1. Bulk-fetch all files for these clients in 1 indexed query
-        $stmtFiles = $this->db->prepare("
-            SELECT id, client_id, client_name, file_name, file_size, total_leads, batch_id, created_at
-            FROM `client_files`
-            WHERE `client_id` IN ($placeholders)
-            ORDER BY `id` DESC
-        ");
-        $stmtFiles->execute($clientIds);
-        $allFiles = $stmtFiles->fetchAll();
-
-        $filesByClient = [];
-        foreach ($allFiles as $file) {
-            $filesByClient[$file['client_id']][] = $file;
-        }
-
-        // 2. Bulk-fetch all assigned agents for these clients in 1 indexed query
-        $stmtAgents = $this->db->prepare("
-            SELECT ca.client_id, u.id, u.username, u.full_name, u.email, u.role
-            FROM `client_agents` ca
-            INNER JOIN `users` u ON ca.user_id = u.id
-            WHERE ca.client_id IN ($placeholders)
-            ORDER BY u.full_name ASC
-        ");
-        $stmtAgents->execute($clientIds);
-        $allAgents = $stmtAgents->fetchAll();
-
-        $agentsByClient = [];
-        foreach ($allAgents as $agent) {
-            $cId = $agent['client_id'];
-            unset($agent['client_id']);
-            $agentsByClient[$cId][] = $agent;
-        }
-
-        // 3. Assemble complete client objects
+        // Attach files and assigned agents for each client
         foreach ($clients as &$client) {
             $clientId = (int) $client['id'];
             $client['full_name'] = trim($client['first_name'] . ' ' . $client['last_name']);
+            $client['has_script'] = !empty($client['script_name']);
 
-            $files = $filesByClient[$clientId] ?? [];
+            // 1. Files uploaded for this client
+            $stmtFiles = $this->db->prepare("
+                SELECT id, client_id, client_name, file_name, file_size, total_leads, batch_id, created_at
+                FROM `client_files`
+                WHERE `client_id` = ?
+                ORDER BY `id` DESC
+            ");
+            $stmtFiles->execute([$clientId]);
+            $files = $stmtFiles->fetchAll();
+
             $client['files'] = $files;
             $client['file_count'] = count($files);
-            $client['total_leads'] = (int) array_sum(array_column($files, 'total_leads'));
-            $client['assigned_agents'] = $agentsByClient[$clientId] ?? [];
+
+            // Assigned lead lists (List 01, List 02, etc.)
+            $stmtLists = $this->db->prepare("
+                SELECT cl.id, cl.client_id, cl.list_name, cl.created_at,
+                       COUNT(lca.lead_id) AS total_leads
+                FROM `client_lists` cl
+                LEFT JOIN `lead_client_assignments` lca ON lca.client_list_id = cl.id AND lca.client_id = cl.client_id
+                WHERE cl.client_id = ?
+                GROUP BY cl.id, cl.client_id, cl.list_name, cl.created_at
+                ORDER BY cl.id ASC
+            ");
+            $stmtLists->execute([$clientId]);
+            $lists = $stmtLists->fetchAll();
+            foreach ($lists as &$lst) {
+                $lst['id'] = (int)$lst['id'];
+                $lst['client_id'] = (int)$lst['client_id'];
+                $lst['total_leads'] = (int)$lst['total_leads'];
+            }
+            $client['lists'] = $lists;
+
+            // Total leads assigned to this client from multi-client assignments
+            $stmtMasterCount = $this->db->prepare("SELECT COUNT(DISTINCT `lead_id`) FROM `lead_client_assignments` WHERE `client_id` = ?");
+            $stmtMasterCount->execute([$clientId]);
+            $masterCount = (int)$stmtMasterCount->fetchColumn();
+
+            $client['total_leads'] = $masterCount > 0 ? $masterCount : (int) array_sum(array_column($files, 'total_leads'));
+
+            // 2. Assigned agents (Users with role = 'user' assigned to this client)
+            $stmtAgents = $this->db->prepare("
+                SELECT u.id, u.username, u.full_name, u.email, u.role
+                FROM `client_agents` ca
+                INNER JOIN `users` u ON ca.user_id = u.id
+                WHERE ca.client_id = ?
+                ORDER BY u.full_name ASC
+            ");
+            $stmtAgents->execute([$clientId]);
+            $client['assigned_agents'] = $stmtAgents->fetchAll();
         }
 
         Response::success($clients, 'Clients retrieved successfully');
@@ -125,6 +128,12 @@ class ClientController
         $newId = (int) $this->db->lastInsertId();
 
         $fullName = trim($firstName . ' ' . $lastName);
+
+        ActivityLogger::log(
+            'CLIENT_MANAGE',
+            'Added Client',
+            "Added new client '{$fullName}'"
+        );
 
         Response::success([
             'id'              => $newId,
@@ -175,26 +184,30 @@ class ClientController
         try {
             $this->db->beginTransaction();
 
-            // 1. Create import_batches audit entry
-            $stmtBatch = $this->db->prepare("
-                INSERT INTO `import_batches` 
-                (`batch_name`, `file_name`, `total_leads`, `initial_status`, `imported_by`) 
-                VALUES (?, ?, ?, 'New Lead', NULL)
+            // 1. Create client_files entry
+            $stmtFile = $this->db->prepare("
+                INSERT INTO `client_files` 
+                (`client_id`, `client_name`, `file_name`, `file_size`, `total_leads`, `batch_id`)
+                VALUES (?, ?, ?, ?, ?, NULL)
             ");
-            $stmtBatch->execute([$batchName, $fileName, $totalLeads]);
-            $batchId = (int) $this->db->lastInsertId();
+            $stmtFile->execute([$clientId, $clientName, $fileName, $fileSize, $totalLeads]);
+            $fileId = (int) $this->db->lastInsertId();
 
-            // 2. Insert leads records
+            // 2. Insert into dedicated client_leads table
             $stmtLead = $this->db->prepare("
-                INSERT INTO `leads` (
-                    `batch_id`, `batch_name`, `status`, `business_name`, `address`, 
+                INSERT INTO `client_leads` (
+                    `client_id`, `file_id`, `call_date`, `call_disposition`, 
+                    `assigned_agent_id`, `assigned_agent`, `notes`, `call_count`,
+                    `status`, `business_name`, `address`, 
                     `city`, `county`, `state`, `zip_code`, `cell_number`, 
-                    `fax`, `annual_sales`, `number_of_employees`, `title`, `contact_name`, 
+                    `fax`, `email`, `annual_sales`, `number_of_employees`, `title`, `contact_name`, 
                     `website`, `sic_code`, `sic_description`, `naics_code`, `naics_description`
                 ) VALUES (
+                    ?, ?, ?, ?, 
+                    ?, ?, ?, ?,
+                    ?, ?, ?, 
                     ?, ?, ?, ?, ?, 
-                    ?, ?, ?, ?, ?, 
-                    ?, ?, ?, ?, ?, 
+                    ?, ?, ?, ?, ?, ?, 
                     ?, ?, ?, ?, ?
                 )
             ");
@@ -207,9 +220,23 @@ class ClientController
                     $bName = 'Unnamed Lead #' . ($inserted + 1);
                 }
 
+                $callDate = !empty($lead['call_date']) ? $lead['call_date'] : null;
+                $callDisp = trim($lead['call_disposition'] ?? $lead['call_composition'] ?? '');
+                $agentId = !empty($lead['assigned_agent_id']) ? (int)$lead['assigned_agent_id'] : null;
+                $agent = trim($lead['assigned_agent'] ?? $lead['agent'] ?? '');
+                $notes = trim($lead['notes'] ?? '');
+                $callCount = isset($lead['call_count']) && $lead['call_count'] !== '' ? (int)$lead['call_count'] : 1;
+                $email = trim($lead['email'] ?? '');
+
                 $stmtLead->execute([
-                    $batchId,
-                    $batchName,
+                    $clientId,
+                    $fileId,
+                    $callDate,
+                    $callDisp,
+                    $agentId,
+                    $agent,
+                    $notes,
+                    $callCount,
                     $status,
                     $bName,
                     trim($lead['address'] ?? ''),
@@ -219,6 +246,7 @@ class ClientController
                     trim($lead['zip_code'] ?? ''),
                     trim($lead['cell_number'] ?? ''),
                     trim($lead['fax'] ?? ''),
+                    $email,
                     trim($lead['annual_sales'] ?? 'Less than 500,000'),
                     trim($lead['number_of_employees'] ?? '1 to 4'),
                     trim($lead['title'] ?? ''),
@@ -232,16 +260,18 @@ class ClientController
                 $inserted++;
             }
 
-            // 3. Create client_files entry
-            $stmtFile = $this->db->prepare("
-                INSERT INTO `client_files` 
-                (`client_id`, `client_name`, `file_name`, `file_size`, `total_leads`, `batch_id`)
-                VALUES (?, ?, ?, ?, ?, ?)
-            ");
-            $stmtFile->execute([$clientId, $clientName, $fileName, $fileSize, $inserted, $batchId]);
-            $fileId = (int) $this->db->lastInsertId();
+            // Update total leads count in client_files
+            $updFile = $this->db->prepare("UPDATE `client_files` SET `total_leads` = ? WHERE `id` = ?");
+            $updFile->execute([$inserted, $fileId]);
 
             $this->db->commit();
+
+            ActivityLogger::log(
+                'CLIENT_MANAGE',
+                'Uploaded Client File',
+                "Uploaded " . number_format($inserted) . " leads ('{$fileName}') to client '{$clientName}'",
+                $inserted
+            );
 
             Response::success([
                 'id'          => $fileId,
@@ -250,7 +280,7 @@ class ClientController
                 'file_name'   => $fileName,
                 'file_size'   => $fileSize,
                 'total_leads' => $inserted,
-                'batch_id'    => $batchId,
+                'batch_id'    => null,
                 'created_at'  => date('Y-m-d H:i:s'),
             ], "Successfully uploaded {$inserted} leads for client '{$clientName}'.", 201);
 
@@ -328,10 +358,19 @@ class ClientController
             Response::error('Invalid client ID.', 422);
         }
 
+        $stmtClient = $this->db->prepare("SELECT first_name, last_name FROM `clients` WHERE id = ?");
+        $stmtClient->execute([$clientId]);
+        $client = $stmtClient->fetch();
+        $clientName = $client ? trim($client['first_name'] . ' ' . $client['last_name']) : "Client #{$clientId}";
+
         try {
             $this->db->beginTransaction();
 
-            // 1. Find all batch IDs belonging to this client's files
+            // 1. Delete all client_leads belonging to this client
+            $delClientLeads = $this->db->prepare("DELETE FROM `client_leads` WHERE `client_id` = ?");
+            $delClientLeads->execute([$clientId]);
+
+            // 2. Find any legacy batch IDs belonging to this client's files
             $stmtFiles = $this->db->prepare("SELECT id, batch_id FROM `client_files` WHERE `client_id` = ?");
             $stmtFiles->execute([$clientId]);
             $files = $stmtFiles->fetchAll();
@@ -347,11 +386,17 @@ class ClientController
                 }
             }
 
-            // 2. Delete client (cascades client_files and client_agents)
+            // 3. Delete client (cascades client_files and client_agents)
             $stmt = $this->db->prepare("DELETE FROM `clients` WHERE `id` = ?");
             $stmt->execute([$clientId]);
 
             $this->db->commit();
+
+            ActivityLogger::log(
+                'CLIENT_MANAGE',
+                'Deleted Client',
+                "Deleted client '{$clientName}'"
+            );
 
             Response::success(['id' => $clientId], 'Client and all associated files deleted successfully.');
         } catch (Exception $e) {
@@ -387,22 +432,33 @@ class ClientController
             $batchId = !empty($file['batch_id']) ? (int)$file['batch_id'] : null;
             $deletedLeads = 0;
 
+            // 1. Delete associated leads from dedicated client_leads table
+            $delClientLeads = $this->db->prepare("DELETE FROM `client_leads` WHERE `file_id` = ?");
+            $delClientLeads->execute([$fileId]);
+            $deletedLeads += $delClientLeads->rowCount();
+
+            // 2. Delete legacy leads if any exist
             if ($batchId) {
-                // Delete associated leads
                 $delLeads = $this->db->prepare("DELETE FROM `leads` WHERE `batch_id` = ?");
                 $delLeads->execute([$batchId]);
-                $deletedLeads = $delLeads->rowCount();
+                $deletedLeads += $delLeads->rowCount();
 
-                // Delete associated import batch
                 $delBatch = $this->db->prepare("DELETE FROM `import_batches` WHERE `id` = ?");
                 $delBatch->execute([$batchId]);
             }
 
-            // Delete from client_files
+            // 3. Delete from client_files
             $delFile = $this->db->prepare("DELETE FROM `client_files` WHERE `id` = ?");
             $delFile->execute([$fileId]);
 
             $this->db->commit();
+
+            ActivityLogger::log(
+                'DELETE_LEADS',
+                'Deleted Client File Leads',
+                "Deleted " . number_format($deletedLeads) . " leads from file '{$file['file_name']}' (Client: {$file['client_name']})",
+                $deletedLeads
+            );
 
             Response::success([
                 'id'            => $fileId,
@@ -439,17 +495,25 @@ class ClientController
             Response::notFound('Client file not found.');
         }
 
-        $batchId = !empty($file['batch_id']) ? (int)$file['batch_id'] : null;
-        $leads = [];
+        // First check dedicated client_leads table
+        $stmtLeads = $this->db->prepare("
+            SELECT * FROM `client_leads` 
+            WHERE `file_id` = ? 
+            ORDER BY `id` ASC
+        ");
+        $stmtLeads->execute([$fileId]);
+        $leads = $stmtLeads->fetchAll();
 
-        if ($batchId) {
-            $stmtLeads = $this->db->prepare("
+        // Fallback to legacy leads table if client_leads was empty and batch_id exists
+        $batchId = !empty($file['batch_id']) ? (int)$file['batch_id'] : null;
+        if (empty($leads) && $batchId) {
+            $stmtLegacy = $this->db->prepare("
                 SELECT * FROM `leads` 
                 WHERE `batch_id` = ? 
                 ORDER BY `id` ASC
             ");
-            $stmtLeads->execute([$batchId]);
-            $leads = $stmtLeads->fetchAll();
+            $stmtLegacy->execute([$batchId]);
+            $leads = $stmtLegacy->fetchAll();
         }
 
         Response::success([
@@ -496,6 +560,421 @@ class ClientController
             'id'        => $fileId,
             'file_name' => $fileName
         ], 'File updated successfully.');
+    }
+
+    /**
+     * GET /clients/{id}/leads
+     * 
+     * Retrieves all lead records for a specific client across all their files.
+     */
+    public function clientLeads(int $clientId): void
+    {
+        if ($clientId <= 0) {
+            Response::error('Invalid client ID.', 422);
+        }
+
+        $stmtClient = $this->db->prepare("SELECT id, first_name, last_name FROM `clients` WHERE id = ?");
+        $stmtClient->execute([$clientId]);
+        $client = $stmtClient->fetch();
+
+        if (!$client) {
+            Response::notFound('Client not found.');
+        }
+
+        // Query centralized leads via multi-client assignments table first
+        $stmtLeads = $this->db->prepare("
+            SELECT l.* FROM `leads` l
+            INNER JOIN `lead_client_assignments` lca ON l.id = lca.lead_id
+            WHERE lca.client_id = ?
+            ORDER BY l.id ASC
+        ");
+        $stmtLeads->execute([$clientId]);
+        $leads = $stmtLeads->fetchAll();
+
+        // Fallback to leads.client_id or client_leads if empty
+        if (empty($leads)) {
+            $stmtDirect = $this->db->prepare("SELECT * FROM `leads` WHERE `client_id` = ? ORDER BY `id` ASC");
+            $stmtDirect->execute([$clientId]);
+            $leads = $stmtDirect->fetchAll();
+        }
+        if (empty($leads)) {
+            $stmtFallback = $this->db->prepare("
+                SELECT * FROM `client_leads` 
+                WHERE `client_id` = ? 
+                ORDER BY `id` ASC
+            ");
+            $stmtFallback->execute([$clientId]);
+            $leads = $stmtFallback->fetchAll();
+        }
+
+        Response::success([
+            'client_id'   => $clientId,
+            'client_name' => trim($client['first_name'] . ' ' . $client['last_name']),
+            'total'       => count($leads),
+            'leads'       => $leads
+        ], 'Client leads retrieved successfully');
+    }
+
+    /**
+     * GET /clients/lists/{id}/leads
+     *
+     * Retrieves all lead records belonging to a specific client assigned list.
+     */
+    public function listLeads(int $listId): void
+    {
+        if ($listId <= 0) {
+            Response::error('Invalid list ID.', 422);
+        }
+
+        $stmt = $this->db->prepare("
+            SELECT cl.id, cl.client_id, cl.list_name, cl.created_at,
+                   c.first_name, c.last_name
+            FROM `client_lists` cl
+            INNER JOIN `clients` c ON cl.client_id = c.id
+            WHERE cl.id = ?
+        ");
+        $stmt->execute([$listId]);
+        $list = $stmt->fetch();
+
+        if (!$list) {
+            Response::notFound('Assigned list not found.');
+        }
+
+        $stmtLeads = $this->db->prepare("
+            SELECT l.* FROM `leads` l
+            INNER JOIN `lead_client_assignments` lca ON l.id = lca.lead_id
+            WHERE lca.client_list_id = ?
+            ORDER BY l.id ASC
+        ");
+        $stmtLeads->execute([$listId]);
+        $leads = $stmtLeads->fetchAll();
+
+        Response::success([
+            'list_id'     => (int)$list['id'],
+            'client_id'   => (int)$list['client_id'],
+            'client_name' => trim($list['first_name'] . ' ' . $list['last_name']),
+            'list_name'   => $list['list_name'],
+            'created_at'  => $list['created_at'],
+            'total'       => count($leads),
+            'leads'       => $leads
+        ], 'List leads retrieved successfully');
+    }
+
+    /**
+     * POST /clients/lists/{id}/rename or PUT /clients/lists/{id}
+     *
+     * Renames an assigned lead list in client_lists.
+     */
+    public function renameList(int $listId, array $input): void
+    {
+        if ($listId <= 0) {
+            Response::error('Invalid list ID.', 422);
+        }
+
+        $newName = trim((string)($input['list_name'] ?? ''));
+        if ($newName === '') {
+            Response::error('Please enter a name for this list.', 422);
+        }
+        if (mb_strlen($newName) > 100) {
+            Response::error('List name must be 100 characters or fewer.', 422);
+        }
+
+        $stmt = $this->db->prepare("
+            SELECT cl.id, cl.client_id, cl.list_name, c.first_name, c.last_name
+            FROM `client_lists` cl
+            INNER JOIN `clients` c ON cl.client_id = c.id
+            WHERE cl.id = ?
+        ");
+        $stmt->execute([$listId]);
+        $list = $stmt->fetch();
+
+        if (!$list) {
+            Response::notFound('Assigned list not found.');
+        }
+
+        $oldName = $list['list_name'];
+        $clientName = trim($list['first_name'] . ' ' . $list['last_name']);
+
+        $upd = $this->db->prepare("UPDATE `client_lists` SET `list_name` = ? WHERE `id` = ?");
+        $upd->execute([$newName, $listId]);
+
+        ActivityLogger::log(
+            'CLIENT_LIST_RENAME',
+            'Renamed Assigned List',
+            "Renamed '{$oldName}' to '{$newName}' for client '{$clientName}'"
+        );
+
+        Response::success([
+            'list_id'   => $listId,
+            'list_name' => $newName
+        ], "List renamed to '{$newName}'.");
+    }
+
+    /**
+     * DELETE /clients/lists/{id} or POST /clients/lists/delete
+     *
+     * Removes an assigned list and unassigns its leads from the client (returning them to Unassigned in Masterlist).
+     */
+    public function deleteList(int $listId): void
+    {
+        if ($listId <= 0) {
+            Response::error('Invalid list ID.', 422);
+        }
+
+        $stmt = $this->db->prepare("
+            SELECT cl.id, cl.client_id, cl.list_name, c.first_name, c.last_name
+            FROM `client_lists` cl
+            INNER JOIN `clients` c ON cl.client_id = c.id
+            WHERE cl.id = ?
+        ");
+        $stmt->execute([$listId]);
+        $list = $stmt->fetch();
+
+        if (!$list) {
+            Response::notFound('Assigned list not found.');
+        }
+
+        $clientName = trim($list['first_name'] . ' ' . $list['last_name']);
+        $listName = $list['list_name'];
+
+        $this->db->beginTransaction();
+        try {
+            $delAssign = $this->db->prepare("DELETE FROM `lead_client_assignments` WHERE `client_list_id` = ?");
+            $delAssign->execute([$listId]);
+            $unassignedCount = $delAssign->rowCount();
+
+            // Update primary leads.client_id/client_list_id to next remaining assignment if any, else NULL
+            $upd = $this->db->prepare("
+                UPDATE `leads` l
+                LEFT JOIN (
+                    SELECT lca.lead_id, lca.client_id, lca.client_list_id
+                    FROM `lead_client_assignments` lca
+                    INNER JOIN (
+                        SELECT lead_id, MAX(id) AS max_id
+                        FROM `lead_client_assignments`
+                        GROUP BY lead_id
+                    ) latest ON lca.id = latest.max_id
+                ) next_a ON l.id = next_a.lead_id
+                SET l.`client_id` = next_a.client_id,
+                    l.`client_list_id` = next_a.client_list_id
+                WHERE l.`client_list_id` = ?
+            ");
+            $upd->execute([$listId]);
+
+            $del = $this->db->prepare("DELETE FROM `client_lists` WHERE `id` = ?");
+            $del->execute([$listId]);
+
+            $this->db->commit();
+
+            ActivityLogger::log(
+                'CLIENT_LIST_DELETE',
+                'Removed Assigned List',
+                "Removed '{$listName}' from client '{$clientName}' ({$unassignedCount} leads unassigned)"
+            );
+
+            Response::success([
+                'list_id'          => $listId,
+                'list_name'        => $listName,
+                'unassigned_count' => $unassignedCount
+            ], "List '{$listName}' removed and {$unassignedCount} lead(s) unassigned.");
+        } catch (Exception $e) {
+            $this->db->rollBack();
+            Response::serverError('Failed to remove assigned list: ' . $e->getMessage());
+        }
+    }
+
+    /**
+     * POST /clients/leads/{id} or POST /clients/leads/update
+     * 
+     * Updates an individual lead in client_leads.
+     */
+    public function updateLead(int $leadId, array $input): void
+    {
+        if ($leadId <= 0) {
+            $leadId = (int)($input['id'] ?? 0);
+        }
+        if ($leadId <= 0) {
+            Response::error('Invalid lead ID.', 422);
+        }
+
+        $stmt = $this->db->prepare("SELECT id FROM `client_leads` WHERE id = ?");
+        $stmt->execute([$leadId]);
+        if (!$stmt->fetch()) {
+            // Check legacy leads table
+            $stmtLegacy = $this->db->prepare("SELECT id FROM `leads` WHERE id = ?");
+            $stmtLegacy->execute([$leadId]);
+            if (!$stmtLegacy->fetch()) {
+                Response::notFound('Lead not found.');
+            }
+            $table = 'leads';
+        } else {
+            $table = 'client_leads';
+        }
+
+        $allowedFields = [
+            'call_date',
+            'call_disposition',
+            'assigned_agent_id',
+            'assigned_agent',
+            'notes',
+            'call_count',
+            'email',
+            'status',
+            'business_name',
+            'address',
+            'city',
+            'county',
+            'state',
+            'zip_code',
+            'cell_number',
+            'fax',
+            'annual_sales',
+            'number_of_employees',
+            'title',
+            'contact_name',
+            'website',
+            'sic_code',
+            'sic_description',
+            'naics_code',
+            'naics_description'
+        ];
+
+        $fieldsToUpdate = [];
+        $params = [];
+
+        foreach ($allowedFields as $field) {
+            if (array_key_exists($field, $input)) {
+                $fieldsToUpdate[] = "`{$field}` = ?";
+                $params[] = $input[$field];
+            }
+        }
+
+        if (empty($fieldsToUpdate)) {
+            Response::error('No valid fields provided for update.', 422);
+        }
+
+        $params[] = $leadId;
+        $sql = "UPDATE `{$table}` SET " . implode(', ', $fieldsToUpdate) . " WHERE id = ?";
+        $updateStmt = $this->db->prepare($sql);
+        $updateStmt->execute($params);
+
+        $fetchStmt = $this->db->prepare("SELECT * FROM `{$table}` WHERE id = ?");
+        $fetchStmt->execute([$leadId]);
+        $updatedLead = $fetchStmt->fetch();
+
+        Response::success($updatedLead, 'Client lead updated successfully');
+    }
+
+    /**
+     * GET /clients/{id}/script
+     * 
+     * Retrieves the uploaded calling script for a specific client.
+     */
+    public function getScript(int $clientId): void
+    {
+        if ($clientId <= 0) {
+            Response::error('Invalid client ID.', 422);
+        }
+
+        $stmt = $this->db->prepare("
+            SELECT id, first_name, last_name, script_name, script_size, script_type, script_content, script_updated_at
+            FROM `clients`
+            WHERE id = ?
+        ");
+        $stmt->execute([$clientId]);
+        $client = $stmt->fetch();
+
+        if (!$client) {
+            Response::notFound('Client not found.');
+        }
+
+        Response::success([
+            'client_id'         => (int)$client['id'],
+            'client_name'       => trim($client['first_name'] . ' ' . $client['last_name']),
+            'script_name'       => $client['script_name'],
+            'script_size'       => $client['script_size'],
+            'script_type'       => $client['script_type'],
+            'script_content'    => $client['script_content'],
+            'script_updated_at' => $client['script_updated_at'],
+            'has_script'        => !empty($client['script_name'])
+        ], 'Script retrieved successfully.');
+    }
+
+    /**
+     * POST /clients/{id}/script
+     * 
+     * Uploads or updates the calling script for a specific client.
+     * Body: { "script_name": "...", "script_size": "...", "script_type": "...", "script_content": "..." }
+     */
+    public function saveScript(int $clientId, array $input): void
+    {
+        if ($clientId <= 0) {
+            Response::error('Invalid client ID.', 422);
+        }
+
+        $scriptName = trim($input['script_name'] ?? '');
+        $scriptSize = trim($input['script_size'] ?? '');
+        $scriptType = strtolower(trim($input['script_type'] ?? ''));
+        $scriptContent = $input['script_content'] ?? '';
+
+        if (empty($scriptName)) {
+            Response::error('Script name is required.', 422);
+        }
+
+        // Verify client exists
+        $stmtCheck = $this->db->prepare("SELECT id, first_name, last_name FROM `clients` WHERE id = ?");
+        $stmtCheck->execute([$clientId]);
+        $client = $stmtCheck->fetch();
+
+        if (!$client) {
+            Response::notFound('Client not found.');
+        }
+
+        $stmt = $this->db->prepare("
+            UPDATE `clients` 
+            SET `script_name` = ?, 
+                `script_size` = ?, 
+                `script_type` = ?, 
+                `script_content` = ?, 
+                `script_updated_at` = NOW()
+            WHERE id = ?
+        ");
+        $stmt->execute([$scriptName, $scriptSize, $scriptType, $scriptContent, $clientId]);
+
+        Response::success([
+            'client_id'         => $clientId,
+            'client_name'       => trim($client['first_name'] . ' ' . $client['last_name']),
+            'script_name'       => $scriptName,
+            'script_size'       => $scriptSize,
+            'script_type'       => $scriptType,
+            'script_updated_at' => date('Y-m-d H:i:s'),
+            'has_script'        => true
+        ], "Script '{$scriptName}' saved successfully for client.");
+    }
+
+    /**
+     * DELETE /clients/{id}/script
+     * 
+     * Removes the calling script for a specific client.
+     */
+    public function deleteScript(int $clientId): void
+    {
+        if ($clientId <= 0) {
+            Response::error('Invalid client ID.', 422);
+        }
+
+        $stmt = $this->db->prepare("
+            UPDATE `clients` 
+            SET `script_name` = NULL, 
+                `script_size` = NULL, 
+                `script_type` = NULL, 
+                `script_content` = NULL, 
+                `script_updated_at` = NULL
+            WHERE id = ?
+        ");
+        $stmt->execute([$clientId]);
+
+        Response::success(['client_id' => $clientId], 'Script removed successfully.');
     }
 }
 

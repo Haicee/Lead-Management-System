@@ -1,5 +1,7 @@
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
+using LeadManagement.Desktop.Models;
 using LeadManagement.Desktop.ViewModels;
 
 namespace LeadManagement.Desktop.Views

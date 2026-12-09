@@ -1,43 +1,69 @@
 using System;
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
+using System.IO;
 using System.Linq;
+using System.Text;
+using System.Threading;
 using System.Threading.Tasks;
 using System.Windows.Input;
+using ClosedXML.Excel;
 using LeadManagement.Desktop.Models;
 using LeadManagement.Desktop.Services;
+using Microsoft.Win32;
 
 namespace LeadManagement.Desktop.ViewModels
 {
+    /// <summary>
+    /// ViewModel for the Agent Portal.
+    /// Exclusively displays clients and lead files assigned to the logged-in agent,
+    /// with folder-based organization, lead preview with live call dialer, and file export.
+    /// </summary>
     public class UserDashboardViewModel : BaseViewModel
     {
         private string _agentName = "Agent";
-        private string _currentUserView = "UserDashboard";
+        private string _currentUserView = "MyLeads";
         private bool _isSidebarCollapsed = false;
 
-        // Metric cards for the agent
-        private string _pendingCallsCount = "19";
-        private string _qualifiedLeadsCount = "14";
-        private string _followUpsCount = "15";
-
-        // Assigned Clients & Files State
         private ObservableCollection<ClientModel> _assignedClients = new();
-        private ObservableCollection<ClientModel> _filteredAssignedClients = new();
-        private bool _isLoadingClients = false;
-        private string _searchClientText = string.Empty;
+        private bool _isLoading;
+        private string _statusBannerMessage = string.Empty;
+        private bool _isBannerVisible;
+        private bool _isBannerError;
 
-        // File Leads Preview Modal State
-        private bool _isPreviewLeadsOpen = false;
-        private bool _isLoadingPreviewLeads = false;
-        private string _previewModalTitle = "Client Leads Preview";
-        private string _previewModalSubtitle = string.Empty;
+        // Preview State
+        private bool _isPreviewOpen;
+        private string _previewTitle = string.Empty;
+        private string _previewSubtitle = string.Empty;
         private string _previewSearchText = string.Empty;
-        private readonly List<LeadModel> _allFileLeads = new();
-        private ObservableCollection<LeadModel> _filteredFilePreviewLeads = new();
+        private bool _isLoadingPreview;
+        private ObservableCollection<LeadModel> _filteredPreviewLeads = new();
+        private List<LeadModel> _allPreviewLeads = new();
+        private string _activePreviewClientName = string.Empty;
+        private ClientModel? _activePreviewClient;
+        private Views.ScriptViewerWindow? _activeScriptWindow;
+        private int _activeScriptClientId;
+
+        // Loading Modal State (for Export with cancel support)
+        private bool _isLoadingModalOpen;
+        private string _loadingModalTitle = string.Empty;
+        private string _loadingModalMessage = string.Empty;
+        private string _loadingModalDetail = string.Empty;
+        private CancellationTokenSource? _loadingCts;
+
+        // Script Preview State (Read-only for agents)
+        private bool _isScriptPreviewOpen;
+        private ClientModel? _selectedScriptClient;
+        private string _selectedScriptTitle = string.Empty;
+        private string _selectedScriptName = string.Empty;
+        private string _selectedScriptSize = string.Empty;
+        private string _selectedScriptType = string.Empty;
+        private string _selectedScriptContent = string.Empty;
+        private bool _isScriptTextMode = true;
 
         public UserDashboardViewModel()
         {
-            NavigateUserCommand = new RelayCommand(param =>
+            NavigateUserCommand       = new RelayCommand(param =>
             {
                 if (param is string dest && !string.IsNullOrWhiteSpace(dest))
                 {
@@ -45,70 +71,36 @@ namespace LeadManagement.Desktop.ViewModels
                 }
             });
 
-            ToggleSidebarCommand = new RelayCommand(() => IsSidebarCollapsed = !IsSidebarCollapsed);
-            RefreshClientsCommand = new RelayCommand(async () => await LoadAssignedClientsAsync());
-            ToggleExpandCommand = new RelayCommand<ClientModel>(c =>
-            {
-                if (c != null)
-                {
-                    c.IsExpanded = !c.IsExpanded;
-                }
-            });
-            PreviewFileLeadsCommand = new RelayCommand<ClientFileModel>(async f => await ExecutePreviewFileLeadsAsync(f));
-            ClosePreviewLeadsCommand = new RelayCommand(ExecuteClosePreviewLeads);
+            ToggleSidebarCommand      = new RelayCommand(() => IsSidebarCollapsed = !IsSidebarCollapsed);
+            RefreshCommand            = new RelayCommand(async () => await LoadAssignedClientsAsync());
+            ToggleExpandCommand       = new RelayCommand<ClientModel>(ExecuteToggleExpand);
+            PreviewFileCommand        = new RelayCommand<ClientFileModel>(async f => await ExecutePreviewFileAsync(f));
+            ViewClientLeadsCommand    = new RelayCommand<ClientModel>(async c => await ExecuteViewClientLeadsAsync(c));
+            ClosePreviewCommand       = new RelayCommand(ExecuteClosePreview);
+            CallLeadCommand           = new RelayCommand<LeadModel>(ExecuteCallLead);
+            OpenLeadProfileCommand    = new RelayCommand<LeadModel>(async l => await ExecuteOpenLeadProfileAsync(l));
+            CloseLeadProfileCommand   = new RelayCommand(() => IsLeadProfileModalOpen = false);
+            UpdateLeadProfileCommand  = new RelayCommand(async () => await ExecuteUpdateLeadProfileAsync(), () => HasProfileChanges && !IsSavingProfile);
+            CallProfileLeadCommand    = new RelayCommand(async () => await ExecuteCallProfileLeadAsync());
+            PreviousProfileLeadCommand = new RelayCommand(async () => await ExecuteNavigateProfileLeadAsync(-1), () => HasPreviousProfileLead);
+            NextProfileLeadCommand     = new RelayCommand(async () => await ExecuteNavigateProfileLeadAsync(1), () => HasNextProfileLead);
+            ExportFileCommand         = new RelayCommand<ClientFileModel>(async f => await ExecuteExportFileAsync(f));
+            CancelLoadingModalCommand = new RelayCommand(ExecuteCancelLoadingModal);
+            DismissBannerCommand      = new RelayCommand(() => IsBannerVisible = false);
 
-            // Mock initial assigned leads for preview calling queue
-            MockAssignedLeads = new ObservableCollection<LeadModel>
-            {
-                new LeadModel
-                {
-                    Id = 1,
-                    BusinessName = "Blue Sky Bistro & Cafe",
-                    ContactName = "Sarah Jenkins",
-                    Title = "General Manager",
-                    CellNumber = "4025550192",
-                    City = "Omaha",
-                    State = "NE",
-                    Status = "New Lead"
-                },
-                new LeadModel
-                {
-                    Id = 2,
-                    BusinessName = "Midwest Logistics Solutions",
-                    ContactName = "David Miller",
-                    Title = "Operations Director",
-                    CellNumber = "4025553819",
-                    City = "Lincoln",
-                    State = "NE",
-                    Status = "Follow-up"
-                },
-                new LeadModel
-                {
-                    Id = 3,
-                    BusinessName = "Prairie Valley Medical",
-                    ContactName = "Dr. Robert Chen",
-                    Title = "Managing Partner",
-                    CellNumber = "3085559281",
-                    City = "Grand Island",
-                    State = "NE",
-                    Status = "Qualified"
-                },
-                new LeadModel
-                {
-                    Id = 4,
-                    BusinessName = "Heartland Construction Group",
-                    ContactName = "Marcus Turner",
-                    Title = "VP Procurement",
-                    CellNumber = "4025556271",
-                    City = "Bellevue",
-                    State = "NE",
-                    Status = "Contacted"
-                }
-            };
+            // Script Commands (View-only for agents)
+            ViewScriptCommand         = new RelayCommand<ClientModel>(async c => await ExecuteViewScriptAsync(c));
+            CloseScriptPreviewCommand = new RelayCommand(() => IsScriptPreviewOpen = false);
+            CopyScriptTextCommand     = new RelayCommand(ExecuteCopyScriptText);
+            OpenScriptExternalCommand = new RelayCommand(ExecuteOpenScriptExternal);
+
+            // Pre-warm Zoom Workplace in background
+            _ = Task.Run(() => ZoomPhoneService.EnsureZoomRunning());
         }
 
-        // --- Core Properties ---
-
+        // ----------------------------------------------------------------
+        // Properties
+        // ----------------------------------------------------------------
         public string AgentName
         {
             get => _agentName;
@@ -118,24 +110,8 @@ namespace LeadManagement.Desktop.ViewModels
         public string CurrentUserView
         {
             get => _currentUserView;
-            set
-            {
-                if (SetProperty(ref _currentUserView, value))
-                {
-                    OnPropertyChanged(nameof(IsDashboardActive));
-                    OnPropertyChanged(nameof(IsAssignedClientsActive));
-                    OnPropertyChanged(nameof(IsCallingQueueActive));
-                    OnPropertyChanged(nameof(IsTasksActive));
-                    OnPropertyChanged(nameof(IsProfileActive));
-                }
-            }
+            set => SetProperty(ref _currentUserView, value);
         }
-
-        public bool IsDashboardActive => CurrentUserView == "UserDashboard";
-        public bool IsAssignedClientsActive => CurrentUserView == "AssignedClients";
-        public bool IsCallingQueueActive => CurrentUserView == "MyLeads";
-        public bool IsTasksActive => CurrentUserView == "Tasks";
-        public bool IsProfileActive => CurrentUserView == "Profile";
 
         public bool IsSidebarCollapsed
         {
@@ -151,8 +127,6 @@ namespace LeadManagement.Desktop.ViewModels
 
         public double SidebarWidth => _isSidebarCollapsed ? 68.0 : 230.0;
 
-        // --- Assigned Clients & Files Properties ---
-
         public ObservableCollection<ClientModel> AssignedClients
         {
             get => _assignedClients;
@@ -160,107 +134,57 @@ namespace LeadManagement.Desktop.ViewModels
             {
                 if (SetProperty(ref _assignedClients, value))
                 {
-                    UpdateComputedMetrics();
-                }
-            }
-        }
-
-        public ObservableCollection<ClientModel> FilteredAssignedClients
-        {
-            get => _filteredAssignedClients;
-            set => SetProperty(ref _filteredAssignedClients, value);
-        }
-
-        public bool IsLoadingClients
-        {
-            get => _isLoadingClients;
-            set
-            {
-                if (SetProperty(ref _isLoadingClients, value))
-                {
                     OnPropertyChanged(nameof(HasNoAssignedClients));
+                    OnPropertyChanged(nameof(TotalAssignedLeadsCount));
                 }
             }
         }
 
-        public string SearchClientText
+        public bool HasNoAssignedClients => _assignedClients.Count == 0;
+
+        public int TotalAssignedLeadsCount => _assignedClients.Sum(c => c.TotalLeads);
+
+        public bool IsLoading
         {
-            get => _searchClientText;
-            set
-            {
-                if (SetProperty(ref _searchClientText, value))
-                {
-                    ApplyClientFilter();
-                }
-            }
+            get => _isLoading;
+            set => SetProperty(ref _isLoading, value);
         }
 
-        public int TotalAssignedClients => AssignedClients?.Count ?? 0;
-        public int TotalAssignedFiles => AssignedClients?.Sum(c => c.FileCount) ?? 0;
-        public int TotalAssignedLeads => AssignedClients?.Sum(c => c.TotalLeads) ?? 0;
-
-        public bool HasNoAssignedClients => !IsLoadingClients && TotalAssignedClients == 0;
-
-        public string AssignedClientsDisplay => TotalAssignedClients.ToString();
-        public string TotalFilesDisplay => TotalAssignedFiles.ToString();
-        public string TotalLeadsDisplay => TotalAssignedLeads > 0 ? TotalAssignedLeads.ToString("N0") : "0";
-
-        public string ClientsSummaryText
+        public string StatusBannerMessage
         {
-            get
-            {
-                if (IsLoadingClients) return "Loading assigned clients...";
-                if (TotalAssignedClients == 0) return "No Clients Assigned";
-                return $"{TotalAssignedClients} {(TotalAssignedClients == 1 ? "Client" : "Clients")} • {TotalAssignedFiles} Files • {TotalAssignedLeads:N0} Total Leads";
-            }
+            get => _statusBannerMessage;
+            set => SetProperty(ref _statusBannerMessage, value);
         }
 
-        // --- Metrics Cards ---
-
-        public string PendingCallsCount
+        public bool IsBannerVisible
         {
-            get => _pendingCallsCount;
-            set => SetProperty(ref _pendingCallsCount, value);
+            get => _isBannerVisible;
+            set => SetProperty(ref _isBannerVisible, value);
         }
 
-        public string QualifiedLeadsCount
+        public bool IsBannerError
         {
-            get => _qualifiedLeadsCount;
-            set => SetProperty(ref _qualifiedLeadsCount, value);
+            get => _isBannerError;
+            set => SetProperty(ref _isBannerError, value);
         }
 
-        public string FollowUpsCount
+        // Preview properties
+        public bool IsPreviewOpen
         {
-            get => _followUpsCount;
-            set => SetProperty(ref _followUpsCount, value);
+            get => _isPreviewOpen;
+            set => SetProperty(ref _isPreviewOpen, value);
         }
 
-        public ObservableCollection<LeadModel> MockAssignedLeads { get; }
-
-        // --- File Leads Preview Properties ---
-
-        public bool IsPreviewLeadsOpen
+        public string PreviewTitle
         {
-            get => _isPreviewLeadsOpen;
-            set => SetProperty(ref _isPreviewLeadsOpen, value);
+            get => _previewTitle;
+            set => SetProperty(ref _previewTitle, value);
         }
 
-        public bool IsLoadingPreviewLeads
+        public string PreviewSubtitle
         {
-            get => _isLoadingPreviewLeads;
-            set => SetProperty(ref _isLoadingPreviewLeads, value);
-        }
-
-        public string PreviewModalTitle
-        {
-            get => _previewModalTitle;
-            set => SetProperty(ref _previewModalTitle, value);
-        }
-
-        public string PreviewModalSubtitle
-        {
-            get => _previewModalSubtitle;
-            set => SetProperty(ref _previewModalSubtitle, value);
+            get => _previewSubtitle;
+            set => SetProperty(ref _previewSubtitle, value);
         }
 
         public string PreviewSearchText
@@ -269,191 +193,1391 @@ namespace LeadManagement.Desktop.ViewModels
             set
             {
                 if (SetProperty(ref _previewSearchText, value))
-                {
-                    ApplyFileLeadsFilter();
-                }
+                    ApplyPreviewSearch();
             }
         }
 
-        public ObservableCollection<LeadModel> FilteredFilePreviewLeads
+        public bool IsLoadingPreview
         {
-            get => _filteredFilePreviewLeads;
-            set => SetProperty(ref _filteredFilePreviewLeads, value);
+            get => _isLoadingPreview;
+            set => SetProperty(ref _isLoadingPreview, value);
         }
 
-        public string PreviewCountText
+        public ObservableCollection<LeadModel> FilteredPreviewLeads
         {
-            get
-            {
-                if (IsLoadingPreviewLeads) return "Loading leads...";
-                int total = _allFileLeads.Count;
-                if (total == 0) return "0 Records";
-                if (FilteredFilePreviewLeads.Count == total) return $"{total:N0} Records";
-                return $"Showing {FilteredFilePreviewLeads.Count:N0} of {total:N0} Records";
-            }
+            get => _filteredPreviewLeads;
+            set => SetProperty(ref _filteredPreviewLeads, value);
         }
 
-        // --- Commands ---
+        // Loading modal properties
+        public bool IsLoadingModalOpen
+        {
+            get => _isLoadingModalOpen;
+            set => SetProperty(ref _isLoadingModalOpen, value);
+        }
 
+        public string LoadingModalTitle
+        {
+            get => _loadingModalTitle;
+            set => SetProperty(ref _loadingModalTitle, value);
+        }
+
+        public string LoadingModalMessage
+        {
+            get => _loadingModalMessage;
+            set => SetProperty(ref _loadingModalMessage, value);
+        }
+
+        public string LoadingModalDetail
+        {
+            get => _loadingModalDetail;
+            set => SetProperty(ref _loadingModalDetail, value);
+        }
+
+        // Script Preview Properties
+        public bool IsScriptPreviewOpen
+        {
+            get => _isScriptPreviewOpen;
+            set => SetProperty(ref _isScriptPreviewOpen, value);
+        }
+
+        public ClientModel? SelectedScriptClient
+        {
+            get => _selectedScriptClient;
+            set => SetProperty(ref _selectedScriptClient, value);
+        }
+
+        public string SelectedScriptTitle
+        {
+            get => _selectedScriptTitle;
+            set => SetProperty(ref _selectedScriptTitle, value);
+        }
+
+        public string SelectedScriptName
+        {
+            get => _selectedScriptName;
+            set => SetProperty(ref _selectedScriptName, value);
+        }
+
+        public string SelectedScriptSize
+        {
+            get => _selectedScriptSize;
+            set => SetProperty(ref _selectedScriptSize, value);
+        }
+
+        public string SelectedScriptType
+        {
+            get => _selectedScriptType;
+            set => SetProperty(ref _selectedScriptType, value);
+        }
+
+        public string SelectedScriptContent
+        {
+            get => _selectedScriptContent;
+            set => SetProperty(ref _selectedScriptContent, value);
+        }
+
+        public bool IsScriptTextMode
+        {
+            get => _isScriptTextMode;
+            set => SetProperty(ref _isScriptTextMode, value);
+        }
+
+        // ----------------------------------------------------------------
+        // Commands
+        // ----------------------------------------------------------------
         public ICommand NavigateUserCommand { get; }
         public ICommand ToggleSidebarCommand { get; }
-        public ICommand RefreshClientsCommand { get; }
+        public ICommand RefreshCommand { get; }
         public ICommand ToggleExpandCommand { get; }
-        public ICommand PreviewFileLeadsCommand { get; }
-        public ICommand ClosePreviewLeadsCommand { get; }
+        public ICommand PreviewFileCommand { get; }
+        public ICommand ViewClientLeadsCommand { get; }
+        public ICommand ClosePreviewCommand { get; }
+        public ICommand CallLeadCommand { get; }
+        public ICommand OpenLeadProfileCommand { get; }
+        public ICommand CloseLeadProfileCommand { get; }
+        public ICommand UpdateLeadProfileCommand { get; }
+        public ICommand CallProfileLeadCommand { get; }
+        public ICommand PreviousProfileLeadCommand { get; }
+        public ICommand NextProfileLeadCommand { get; }
+        public ICommand ExportFileCommand { get; }
+        public ICommand CancelLoadingModalCommand { get; }
+        public ICommand DismissBannerCommand { get; }
+        public ICommand ViewScriptCommand { get; }
+        public ICommand CloseScriptPreviewCommand { get; }
+        public ICommand CopyScriptTextCommand { get; }
+        public ICommand OpenScriptExternalCommand { get; }
 
-        // --- Public Loading Method ---
-
-        /// <summary>
-        /// Fetches clients assigned to the currently logged-in agent along with their uploaded files.
-        /// </summary>
+        // ----------------------------------------------------------------
+        // Data Loading
+        // ----------------------------------------------------------------
         public async Task LoadAssignedClientsAsync()
         {
-            if (IsLoadingClients) return;
+            IsLoading = true;
+            IsBannerVisible = false;
 
-            IsLoadingClients = true;
             try
             {
                 var currentUser = ApiService.Instance.CurrentUser;
-                int? agentId = currentUser?.Id;
+                var currentUserId = currentUser?.Id ?? 0;
 
-                var (success, _, clients) = await ApiService.Instance.GetClientsAsync(agentId);
-
-                if (success && clients != null)
+                var (ok, msg, allClients) = await ApiService.Instance.GetClientsAsync(currentUserId > 0 ? currentUserId : null);
+                if (ok && allClients != null)
                 {
-                    // By default, expand clients if there's only 1 or 2, for quick viewing
-                    foreach (var c in clients)
+                    // Filter exclusively to clients assigned to this agent
+                    var assigned = allClients
+                        .Where(c => c.AssignedAgents != null && c.AssignedAgents.Any(a => a.Id == currentUserId))
+                        .ToList();
+
+                    // If expanded state previously existed, preserve it
+                    var prevExpandedIds = new HashSet<int>(_assignedClients.Where(c => c.IsExpanded).Select(c => c.Id));
+                    foreach (var c in assigned)
                     {
-                        if (clients.Count <= 3)
+                        c.UpdateAssignedAgentNames();
+                        if (prevExpandedIds.Contains(c.Id) || assigned.Count == 1)
                         {
                             c.IsExpanded = true;
                         }
                     }
 
-                    AssignedClients = new ObservableCollection<ClientModel>(clients);
-                    ApplyClientFilter();
+                    AssignedClients = new ObservableCollection<ClientModel>(assigned);
                 }
                 else
                 {
-                    AssignedClients = new ObservableCollection<ClientModel>();
-                    FilteredAssignedClients = new ObservableCollection<ClientModel>();
+                    ShowBanner($"Failed to load assigned clients: {msg}", isError: true);
                 }
             }
             catch (Exception ex)
             {
-                System.Diagnostics.Debug.WriteLine($"Error loading assigned clients: {ex.Message}");
+                ShowBanner($"Error loading assigned clients: {ex.Message}", isError: true);
             }
             finally
             {
-                IsLoadingClients = false;
-                UpdateComputedMetrics();
+                IsLoading = false;
             }
         }
 
-        private void ApplyClientFilter()
+        private void ExecuteToggleExpand(ClientModel? client)
         {
-            IEnumerable<ClientModel> query = AssignedClients;
-
-            if (!string.IsNullOrWhiteSpace(SearchClientText))
-            {
-                var term = SearchClientText.Trim().ToLowerInvariant();
-                query = query.Where(c =>
-                    c.FullName.ToLowerInvariant().Contains(term) ||
-                    c.FirstName.ToLowerInvariant().Contains(term) ||
-                    c.LastName.ToLowerInvariant().Contains(term) ||
-                    (c.Files != null && c.Files.Any(f => f.FileName.ToLowerInvariant().Contains(term))));
-            }
-
-            FilteredAssignedClients = new ObservableCollection<ClientModel>(query);
+            if (client == null) return;
+            client.IsExpanded = !client.IsExpanded;
         }
 
-        private void UpdateComputedMetrics()
-        {
-            OnPropertyChanged(nameof(TotalAssignedClients));
-            OnPropertyChanged(nameof(TotalAssignedFiles));
-            OnPropertyChanged(nameof(TotalAssignedLeads));
-            OnPropertyChanged(nameof(AssignedClientsDisplay));
-            OnPropertyChanged(nameof(TotalFilesDisplay));
-            OnPropertyChanged(nameof(TotalLeadsDisplay));
-            OnPropertyChanged(nameof(ClientsSummaryText));
-            OnPropertyChanged(nameof(HasNoAssignedClients));
-        }
-
-        // --- File Leads Preview ---
-
-        private async Task ExecutePreviewFileLeadsAsync(ClientFileModel? file)
+        // ----------------------------------------------------------------
+        // Preview File Leads
+        // ----------------------------------------------------------------
+        private async Task ExecutePreviewFileAsync(ClientFileModel? file)
         {
             if (file == null) return;
 
-            PreviewModalTitle = $"📄 {file.FileName}";
-            PreviewModalSubtitle = $"{file.ClientName} • {file.FormattedLeadCount} • Uploaded {file.FormattedDate}";
-            IsPreviewLeadsOpen = true;
-            IsLoadingPreviewLeads = true;
+            IsLoadingPreview = true;
+            IsPreviewOpen    = true;
+            _activePreviewClientName = file.ClientName ?? string.Empty;
+            _activePreviewClient = AssignedClients.FirstOrDefault(c => c.Id == file.ClientId);
+            PreviewTitle     = file.FileName;
+            PreviewSubtitle  = $"{file.ClientName}  ·  {file.TotalLeads:N0} leads  ·  {file.FileSize}  ·  {file.FormattedDate}";
             PreviewSearchText = string.Empty;
-            _allFileLeads.Clear();
-            FilteredFilePreviewLeads = new ObservableCollection<LeadModel>();
+            _allPreviewLeads.Clear();
+            FilteredPreviewLeads = new ObservableCollection<LeadModel>();
+
+            // Ensure Zoom is running in background while leads are being viewed
+            _ = Task.Run(() => ZoomPhoneService.EnsureZoomRunning());
 
             try
             {
-                if (file.BatchId.HasValue && file.BatchId.Value > 0)
+                var (ok, msg, data) = await ApiService.Instance.GetClientFileLeadsAsync(file.Id);
+                if (ok && data?.Leads != null)
                 {
-                    var (success, _, leads) = await ApiService.Instance.GetBatchLeadsAsync(file.BatchId.Value);
-                    if (success && leads != null)
-                    {
-                        _allFileLeads.AddRange(leads);
-                    }
-                }
+                    _allPreviewLeads = data.Leads;
 
-                ApplyFileLeadsFilter();
+                    var targetClientId = file.ClientId > 0 ? file.ClientId : (data.ClientId > 0 ? data.ClientId : 0);
+                    var client = AssignedClients.FirstOrDefault(c => c.Id == targetClientId)
+                                 ?? AssignedClients.FirstOrDefault(c => c.FullName.Equals(file.ClientName, StringComparison.OrdinalIgnoreCase))
+                                 ?? AssignedClients.FirstOrDefault();
+
+                    // Ensure the client's assigned agents list is populated
+                    client?.UpdateAssignedAgentNames();
+
+                    // Build full list of agent options for this client
+                    var agentNames = new ObservableCollection<string> { "" }; // empty option for unassigned
+
+                    // 1. All agents assigned to this client
+                    if (client?.AssignedAgents != null && client.AssignedAgents.Count > 0)
+                    {
+                        foreach (var a in client.AssignedAgents)
+                        {
+                            var name = !string.IsNullOrWhiteSpace(a.FullName) ? a.FullName.Trim() : a.Username.Trim();
+                            if (!string.IsNullOrWhiteSpace(name) && !agentNames.Contains(name))
+                            {
+                                agentNames.Add(name);
+                            }
+                        }
+                    }
+
+                    if (client?.AssignedAgentNames != null)
+                    {
+                        foreach (var name in client.AssignedAgentNames)
+                        {
+                            if (!string.IsNullOrWhiteSpace(name) && !agentNames.Contains(name.Trim()))
+                            {
+                                agentNames.Add(name.Trim());
+                            }
+                        }
+                    }
+
+                    // 2. Ensure current agent is available to assign to themselves
+                    if (!string.IsNullOrWhiteSpace(AgentName) && !agentNames.Contains(AgentName.Trim()))
+                    {
+                        agentNames.Add(AgentName.Trim());
+                    }
+                    var currentFullName = ApiService.Instance.CurrentUser?.FullName?.Trim();
+                    if (!string.IsNullOrWhiteSpace(currentFullName) && !agentNames.Contains(currentFullName))
+                    {
+                        agentNames.Add(currentFullName);
+                    }
+                    var currentUsername = ApiService.Instance.CurrentUser?.Username?.Trim();
+                    if (!string.IsNullOrWhiteSpace(currentUsername) && !agentNames.Contains(currentUsername))
+                    {
+                        agentNames.Add(currentUsername);
+                    }
+
+                    // 3. Preserve any agent names already assigned to leads in this file
+                    foreach (var lead in _allPreviewLeads)
+                    {
+                        if (!string.IsNullOrWhiteSpace(lead.AssignedAgent) && !agentNames.Contains(lead.AssignedAgent.Trim()))
+                        {
+                            agentNames.Add(lead.AssignedAgent.Trim());
+                        }
+                    }
+
+                    if (client != null)
+                    {
+                        client.AssignedAgentNames = agentNames;
+                    }
+
+                    foreach (var lead in _allPreviewLeads)
+                    {
+                        lead.AvailableAgentOptions = agentNames;
+                        lead.OnFieldChanged = (l, field) => SyncLeadField(l, field);
+                    }
+                    ProfileAgentOptions = agentNames;
+
+                    PreviewSubtitle  = $"{file.ClientName}  ·  {_allPreviewLeads.Count:N0} leads  ·  {file.FileSize}  ·  {file.FormattedDate}";
+                    ApplyPreviewSearch();
+                }
+                else
+                {
+                    ShowBanner($"Could not load preview: {msg}", isError: true);
+                    IsPreviewOpen = false;
+                }
             }
             catch (Exception ex)
             {
-                System.Diagnostics.Debug.WriteLine($"Error previewing file leads: {ex.Message}");
+                ShowBanner($"Preview error: {ex.Message}", isError: true);
+                IsPreviewOpen = false;
             }
             finally
             {
-                IsLoadingPreviewLeads = false;
-                OnPropertyChanged(nameof(PreviewCountText));
+                IsLoadingPreview = false;
             }
         }
 
-        private void ApplyFileLeadsFilter()
+        private async Task ExecuteViewClientLeadsAsync(ClientModel? client)
         {
-            IEnumerable<LeadModel> query = _allFileLeads;
+            if (client == null) return;
 
-            if (!string.IsNullOrWhiteSpace(PreviewSearchText))
-            {
-                var term = PreviewSearchText.Trim().ToLowerInvariant();
-                query = query.Where(l =>
-                    (l.BusinessName?.ToLowerInvariant().Contains(term) ?? false) ||
-                    (l.ContactName?.ToLowerInvariant().Contains(term) ?? false) ||
-                    (l.CellNumber?.Contains(term) ?? false) ||
-                    (l.City?.ToLowerInvariant().Contains(term) ?? false) ||
-                    (l.Status?.ToLowerInvariant().Contains(term) ?? false));
-            }
-
-            FilteredFilePreviewLeads = new ObservableCollection<LeadModel>(query);
-            OnPropertyChanged(nameof(PreviewCountText));
-        }
-
-        private void ExecuteClosePreviewLeads()
-        {
-            IsPreviewLeadsOpen = false;
-            _allFileLeads.Clear();
-            FilteredFilePreviewLeads = new ObservableCollection<LeadModel>();
+            IsLoadingPreview = true;
+            IsPreviewOpen    = true;
+            _activePreviewClient = client;
+            _activePreviewClientName = client.FullName ?? string.Empty;
+            PreviewTitle     = $"{client.FullName}'s Assigned Leads";
+            PreviewSubtitle  = $"{client.FullName}  ·  {client.TotalLeads:N0} assigned leads";
             PreviewSearchText = string.Empty;
+            _allPreviewLeads.Clear();
+            FilteredPreviewLeads = new ObservableCollection<LeadModel>();
+
+            _ = Task.Run(() => ZoomPhoneService.EnsureZoomRunning());
+
+            try
+            {
+                var (ok, msg, leads) = await ApiService.Instance.GetClientLeadsAsync(client.Id);
+                if (ok && leads != null)
+                {
+                    _allPreviewLeads = leads;
+                    client.UpdateAssignedAgentNames();
+
+                    var agentNames = new ObservableCollection<string> { "" };
+
+                    if (client.AssignedAgents != null && client.AssignedAgents.Count > 0)
+                    {
+                        foreach (var a in client.AssignedAgents)
+                        {
+                            var name = !string.IsNullOrWhiteSpace(a.FullName) ? a.FullName.Trim() : a.Username.Trim();
+                            if (!string.IsNullOrWhiteSpace(name) && !agentNames.Contains(name))
+                            {
+                                agentNames.Add(name);
+                            }
+                        }
+                    }
+
+                    if (client.AssignedAgentNames != null)
+                    {
+                        foreach (var name in client.AssignedAgentNames)
+                        {
+                            if (!string.IsNullOrWhiteSpace(name) && !agentNames.Contains(name.Trim()))
+                            {
+                                agentNames.Add(name.Trim());
+                            }
+                        }
+                    }
+
+                    if (!string.IsNullOrWhiteSpace(AgentName) && !agentNames.Contains(AgentName.Trim()))
+                    {
+                        agentNames.Add(AgentName.Trim());
+                    }
+
+                    foreach (var lead in _allPreviewLeads)
+                    {
+                        if (!string.IsNullOrWhiteSpace(lead.AssignedAgent) && !agentNames.Contains(lead.AssignedAgent.Trim()))
+                        {
+                            agentNames.Add(lead.AssignedAgent.Trim());
+                        }
+                    }
+
+                    client.AssignedAgentNames = agentNames;
+
+                    foreach (var lead in _allPreviewLeads)
+                    {
+                        lead.AvailableAgentOptions = agentNames;
+                        lead.OnFieldChanged = (l, field) => SyncLeadField(l, field);
+                    }
+                    ProfileAgentOptions = agentNames;
+
+                    PreviewSubtitle  = $"{client.FullName}  ·  {_allPreviewLeads.Count:N0} leads assigned from Masterlist";
+                    ApplyPreviewSearch();
+                }
+                else
+                {
+                    ShowBanner($"Could not load preview: {msg}", isError: true);
+                    IsPreviewOpen = false;
+                }
+            }
+            catch (Exception ex)
+            {
+                ShowBanner($"Preview error: {ex.Message}", isError: true);
+                IsPreviewOpen = false;
+            }
+            finally
+            {
+                IsLoadingPreview = false;
+            }
         }
 
-        public void Reset()
+        private void ApplyPreviewSearch()
         {
-            AssignedClients.Clear();
-            FilteredAssignedClients.Clear();
-            _allFileLeads.Clear();
-            FilteredFilePreviewLeads.Clear();
-            SearchClientText = string.Empty;
-            IsPreviewLeadsOpen = false;
-            CurrentUserView = "UserDashboard";
-            UpdateComputedMetrics();
+            var q = PreviewSearchText?.Trim() ?? string.Empty;
+            if (string.IsNullOrEmpty(q))
+            {
+                FilteredPreviewLeads = new ObservableCollection<LeadModel>(_allPreviewLeads);
+            }
+            else
+            {
+                var filtered = _allPreviewLeads.Where(l =>
+                    (l.BusinessName?.Contains(q, StringComparison.OrdinalIgnoreCase) == true) ||
+                    (l.ContactName?.Contains(q, StringComparison.OrdinalIgnoreCase) == true) ||
+                    (l.Email?.Contains(q, StringComparison.OrdinalIgnoreCase) == true) ||
+                    (l.AssignedAgent?.Contains(q, StringComparison.OrdinalIgnoreCase) == true) ||
+                    (l.CallDisposition?.Contains(q, StringComparison.OrdinalIgnoreCase) == true) ||
+                    (l.Notes?.Contains(q, StringComparison.OrdinalIgnoreCase) == true) ||
+                    (l.City?.Contains(q, StringComparison.OrdinalIgnoreCase) == true) ||
+                    (l.State?.Contains(q, StringComparison.OrdinalIgnoreCase) == true) ||
+                    (l.CellNumber?.Contains(q, StringComparison.OrdinalIgnoreCase) == true) ||
+                    (l.Status?.Contains(q, StringComparison.OrdinalIgnoreCase) == true));
+                FilteredPreviewLeads = new ObservableCollection<LeadModel>(filtered);
+            }
+        }
+
+        private void ExecuteClosePreview()
+        {
+            IsPreviewOpen = false;
+            PreviewSearchText = string.Empty;
+            _allPreviewLeads.Clear();
+            FilteredPreviewLeads = new ObservableCollection<LeadModel>();
+        }
+
+        // ----------------------------------------------------------------
+        // Zoom Phone Click-to-Dial & Auto-Incrementing Call Count
+        // ----------------------------------------------------------------
+        private string? ApplyCallMetadata(LeadModel lead)
+        {
+            lead.CallCount++;
+            lead.CallDate = DateTime.Now.ToString("MM/dd/yy", System.Globalization.CultureInfo.InvariantCulture);
+            SyncLeadField(lead, "call_count");
+            SyncLeadField(lead, "call_date");
+
+            var currentUser = ApiService.Instance.CurrentUser;
+            if (currentUser == null) return null;
+
+            var callerName = !string.IsNullOrWhiteSpace(currentUser.FullName)
+                ? currentUser.FullName.Trim()
+                : currentUser.Username.Trim();
+
+            if (!string.IsNullOrWhiteSpace(callerName))
+            {
+                lead.AssignedAgent = callerName;
+                SyncLeadField(lead, "assigned_agent");
+            }
+
+            return callerName;
+        }
+
+        private void ExecuteCallLead(LeadModel? lead)
+        {
+            if (lead == null) return;
+
+            if (string.IsNullOrWhiteSpace(lead.CellNumber))
+            {
+                ShowBanner("Please provide a phone number before calling.", isError: true);
+                return;
+            }
+
+            var (success, error) = ZoomPhoneService.Dial(lead.CellNumber);
+            if (!success)
+            {
+                ShowBanner(error ?? "Could not initiate call via Zoom.", isError: true);
+                return;
+            }
+
+            var callerName = ApplyCallMetadata(lead);
+            ShowBanner($"✓ Calling {lead.CellNumber} via Zoom Phone. Call count updated to {lead.CallCount}.", isError: false);
+            _ = OpenScriptForActiveClientAsync(lead);
+
+            var currentUser = ApiService.Instance.CurrentUser;
+            if (currentUser != null && !string.Equals(currentUser.Role, "admin", StringComparison.OrdinalIgnoreCase))
+            {
+                var clientName = !string.IsNullOrWhiteSpace(_activePreviewClientName)
+                    ? _activePreviewClientName
+                    : lead.PrimaryClientName;
+
+                _ = Task.Run(async () =>
+                {
+                    var (ok, _, entry) = await ApiService.Instance.LogLeadCallHistoryAsync(
+                        lead.Id,
+                        currentUser.Id,
+                        callerName ?? string.Empty,
+                        lead.CallDisposition ?? string.Empty,
+                        lead.Notes ?? string.Empty,
+                        lead.CallCount,
+                        clientName);
+
+                    if (ok && entry != null)
+                    {
+                        lead.LastCallHistoryId = entry.Id;
+                    }
+                });
+            }
+        }
+
+        // ----------------------------------------------------------------
+        // Live Database Sync on Lead Field Edit
+        // ----------------------------------------------------------------
+        private void SyncLeadField(LeadModel lead, string fieldName)
+        {
+            if (lead == null || lead.Id <= 0) return;
+
+            _ = Task.Run(async () =>
+            {
+                try
+                {
+                    var payload = new Dictionary<string, object>();
+                    switch (fieldName)
+                    {
+                        case "call_date":
+                            payload["call_date"] = lead.CallDate;
+                            break;
+                        case "call_disposition":
+                            payload["call_disposition"] = lead.CallDisposition;
+                            break;
+                        case "assigned_agent":
+                            payload["assigned_agent"] = lead.AssignedAgent;
+                            break;
+                        case "notes":
+                            payload["notes"] = lead.Notes;
+                            break;
+                        case "call_count":
+                            payload["call_count"] = lead.CallCount;
+                            break;
+                        case "cell_number":
+                            payload["cell_number"] = lead.CellNumber;
+                            break;
+                        case "business_name":
+                            payload["business_name"] = lead.BusinessName;
+                            break;
+                        case "contact_name":
+                            payload["contact_name"] = lead.ContactName;
+                            break;
+                        case "email":
+                            payload["email"] = lead.Email;
+                            break;
+                    }
+
+                    if (payload.Count > 0)
+                    {
+                        await ApiService.Instance.UpdateLeadAsync(lead.Id, payload);
+
+                        if (fieldName == "call_disposition" || fieldName == "notes")
+                        {
+                            var currentUser = ApiService.Instance.CurrentUser;
+                            if (currentUser != null && !string.Equals(currentUser.Role, "admin", StringComparison.OrdinalIgnoreCase))
+                            {
+                                await ApiService.Instance.UpdateLeadCallHistoryAsync(
+                                    lead.Id,
+                                    lead.LastCallHistoryId,
+                                    currentUser.Id,
+                                    lead.CallDisposition,
+                                    lead.Notes);
+                            }
+                        }
+                    }
+                }
+                catch
+                {
+                    // Soft fail in background
+                }
+            });
+        }
+
+        // ----------------------------------------------------------------
+        // Export Updated Leads
+        // ----------------------------------------------------------------
+        private void ExecuteCancelLoadingModal()
+        {
+            try
+            {
+                _loadingCts?.Cancel();
+            }
+            catch { }
+            IsLoadingModalOpen = false;
+        }
+
+        private async Task ExecuteExportFileAsync(ClientFileModel? file)
+        {
+            if (file == null) return;
+
+            var baseName = Path.GetFileNameWithoutExtension(file.FileName);
+            var isCsv = file.FileName.EndsWith(".csv", StringComparison.OrdinalIgnoreCase);
+
+            var sfd = new SaveFileDialog
+            {
+                Title = $"Export Updated Leads for {file.ClientName}",
+                FileName = $"{baseName}_updated{(isCsv ? ".csv" : ".xlsx")}",
+                Filter = "Excel Workbook (*.xlsx)|*.xlsx|CSV File (*.csv)|*.csv",
+                FilterIndex = isCsv ? 2 : 1
+            };
+
+            if (sfd.ShowDialog() != true) return;
+
+            var savePath = sfd.FileName;
+            var isSaveCsv = savePath.EndsWith(".csv", StringComparison.OrdinalIgnoreCase);
+
+            _loadingCts?.Dispose();
+            _loadingCts = new CancellationTokenSource();
+            var ct = _loadingCts.Token;
+
+            LoadingModalTitle   = "Exporting Leads";
+            LoadingModalMessage = $"Fetching updated leads for '{file.FileName}'...";
+            LoadingModalDetail  = "Retrieving real-time dispositions, call counts, and agent notes...";
+            IsLoadingModalOpen  = true;
+
+            try
+            {
+                var (ok, msg, data) = await ApiService.Instance.GetClientFileLeadsAsync(file.Id, ct);
+                if (!ok || data?.Leads == null)
+                {
+                    if (ct.IsCancellationRequested) return;
+                    ShowBanner($"Export failed: {msg}", isError: true);
+                    return;
+                }
+
+                var leads = data.Leads;
+                LoadingModalMessage = $"Writing {leads.Count:N0} records to '{Path.GetFileName(savePath)}'...";
+                LoadingModalDetail  = "Building formatted spreadsheet with updated CRM columns...";
+
+                await Task.Run(() =>
+                {
+                    var headers = new[]
+                    {
+                        "Call Date", "Call Disposition", "Assigned Agent", "Notes", "# Of Call",
+                        "Cell Number", "Business Name", "Title", "Contact Name", "Email",
+                        "Address", "City", "County", "State", "Zip Code", "Fax",
+                        "Annual Sales", "Number of Employees", "Website", "SIC Code",
+                        "SIC Description", "NAICS Code", "NAICS Description", "Status"
+                    };
+
+                    if (isSaveCsv)
+                    {
+                        using var writer = new StreamWriter(savePath, false, Encoding.UTF8);
+                        string EscapeCsv(string? val)
+                        {
+                            if (val == null) return "";
+                            if (val.Contains(",") || val.Contains("\"") || val.Contains("\n") || val.Contains("\r"))
+                                return $"\"{val.Replace("\"", "\"\"")}\"";
+                            return val;
+                        }
+
+                        writer.WriteLine(string.Join(",", headers.Select(EscapeCsv)));
+                        foreach (var lead in leads)
+                        {
+                            ct.ThrowIfCancellationRequested();
+                            var rowVals = new[]
+                            {
+                                lead.CallDate, lead.CallDisposition, lead.AssignedAgent, lead.Notes, lead.CallCount.ToString(),
+                                lead.CellNumber, lead.BusinessName, lead.Title, lead.ContactName, lead.Email,
+                                lead.Address, lead.City, lead.County, lead.State, lead.ZipCode, lead.Fax,
+                                lead.AnnualSales, lead.NumberOfEmployees, lead.Website, lead.SicCode,
+                                lead.SicDescription, lead.NaicsCode, lead.NaicsDescription, lead.Status
+                            };
+                            writer.WriteLine(string.Join(",", rowVals.Select(EscapeCsv)));
+                        }
+                    }
+                    else
+                    {
+                        using var workbook = new XLWorkbook();
+                        var ws = workbook.Worksheets.Add("Updated Leads");
+
+                        for (int col = 0; col < headers.Length; col++)
+                        {
+                            var cell = ws.Cell(1, col + 1);
+                            cell.Value = headers[col];
+                            cell.Style.Font.Bold = true;
+                            cell.Style.Font.FontColor = XLColor.White;
+                            cell.Style.Fill.BackgroundColor = XLColor.FromHtml("#0F172A");
+                            cell.Style.Alignment.Horizontal = XLAlignmentHorizontalValues.Center;
+                        }
+
+                        int row = 2;
+                        foreach (var lead in leads)
+                        {
+                            ct.ThrowIfCancellationRequested();
+                            ws.Cell(row, 1).SetValue(lead.CallDate ?? string.Empty);
+                            ws.Cell(row, 2).SetValue(lead.CallDisposition ?? string.Empty);
+                            ws.Cell(row, 3).SetValue(lead.AssignedAgent ?? string.Empty);
+                            ws.Cell(row, 4).SetValue(lead.Notes ?? string.Empty);
+                            ws.Cell(row, 5).SetValue(lead.CallCount);
+                            ws.Cell(row, 6).SetValue(lead.CellNumber ?? string.Empty);
+                            ws.Cell(row, 7).SetValue(lead.BusinessName ?? string.Empty);
+                            ws.Cell(row, 8).SetValue(lead.Title ?? string.Empty);
+                            ws.Cell(row, 9).SetValue(lead.ContactName ?? string.Empty);
+                            ws.Cell(row, 10).SetValue(lead.Email ?? string.Empty);
+                            ws.Cell(row, 11).SetValue(lead.Address ?? string.Empty);
+                            ws.Cell(row, 12).SetValue(lead.City ?? string.Empty);
+                            ws.Cell(row, 13).SetValue(lead.County ?? string.Empty);
+                            ws.Cell(row, 14).SetValue(lead.State ?? string.Empty);
+                            ws.Cell(row, 15).SetValue(lead.ZipCode ?? string.Empty);
+                            ws.Cell(row, 16).SetValue(lead.Fax ?? string.Empty);
+                            ws.Cell(row, 17).SetValue(lead.AnnualSales ?? string.Empty);
+                            ws.Cell(row, 18).SetValue(lead.NumberOfEmployees ?? string.Empty);
+                            ws.Cell(row, 19).SetValue(lead.Website ?? string.Empty);
+                            ws.Cell(row, 20).SetValue(lead.SicCode ?? string.Empty);
+                            ws.Cell(row, 21).SetValue(lead.SicDescription ?? string.Empty);
+                            ws.Cell(row, 22).SetValue(lead.NaicsCode ?? string.Empty);
+                            ws.Cell(row, 23).SetValue(lead.NaicsDescription ?? string.Empty);
+                            ws.Cell(row, 24).SetValue(lead.Status ?? string.Empty);
+                            row++;
+                        }
+
+                        ws.Columns().AdjustToContents();
+                        workbook.SaveAs(savePath);
+                    }
+                }, ct);
+
+                _ = ApiService.Instance.LogActivityAsync(
+                    "EXPORT",
+                    "Exported Leads",
+                    $"Exported {leads.Count:N0} client leads from file '{file.FileName}' to Excel ({Path.GetFileName(savePath)})",
+                    leads.Count
+                );
+
+                ShowBanner($"✓ Exported {leads.Count:N0} updated leads to '{Path.GetFileName(savePath)}'.", isError: false);
+            }
+            catch (OperationCanceledException)
+            {
+                try { if (File.Exists(savePath)) File.Delete(savePath); } catch { }
+                ShowBanner("Export cancelled by user.", isError: false);
+            }
+            catch (Exception ex)
+            {
+                ShowBanner($"Export error: {ex.Message}", isError: true);
+            }
+            finally
+            {
+                IsLoadingModalOpen = false;
+            }
+        }
+
+        // ----------------------------------------------------------------
+        // Lead Profile Modal & Call History (Agent Side)
+        // ----------------------------------------------------------------
+        private bool _isLeadProfileModalOpen;
+        private LeadModel? _profileLead;
+        private bool _isSavingProfile;
+        private bool _isLoadingProfileHistory;
+        private ObservableCollection<string> _profileAgentOptions = new() { "" };
+        private ObservableCollection<LeadAssignedClientInfo> _profileAssignedClients = new();
+        private ObservableCollection<LeadCallHistoryEntry> _profileCallHistory = new();
+
+        private string _origCallDate = string.Empty;
+        private string _origCallDisposition = string.Empty;
+        private string _origAssignedAgent = string.Empty;
+        private string _origNotes = string.Empty;
+        private string _origCallCount = "1";
+        private string _origBusinessName = string.Empty;
+        private string _origContactName = string.Empty;
+        private string _origTitle = string.Empty;
+        private string _origCellNumber = string.Empty;
+        private string _origEmail = string.Empty;
+        private string _origFax = string.Empty;
+        private string _origWebsite = string.Empty;
+        private string _origAddress = string.Empty;
+        private string _origCity = string.Empty;
+        private string _origCounty = string.Empty;
+        private string _origState = string.Empty;
+        private string _origZipCode = string.Empty;
+        private string _origAnnualSales = string.Empty;
+        private string _origNumberOfEmployees = string.Empty;
+        private string _origSicCode = string.Empty;
+        private string _origSicDescription = string.Empty;
+        private string _origNaicsCode = string.Empty;
+        private string _origNaicsDescription = string.Empty;
+
+        private string _profileCallDate = string.Empty;
+        private string _profileCallDisposition = string.Empty;
+        private string _profileAssignedAgent = string.Empty;
+        private string _profileNotes = string.Empty;
+        private string _profileCallCount = "1";
+        private string _profileBusinessName = string.Empty;
+        private string _profileContactName = string.Empty;
+        private string _profileTitle = string.Empty;
+        private string _profileCellNumber = string.Empty;
+        private string _profileEmail = string.Empty;
+        private string _profileFax = string.Empty;
+        private string _profileWebsite = string.Empty;
+        private string _profileAddress = string.Empty;
+        private string _profileCity = string.Empty;
+        private string _profileCounty = string.Empty;
+        private string _profileState = string.Empty;
+        private string _profileZipCode = string.Empty;
+        private string _profileAnnualSales = string.Empty;
+        private string _profileNumberOfEmployees = string.Empty;
+        private string _profileSicCode = string.Empty;
+        private string _profileSicDescription = string.Empty;
+        private string _profileNaicsCode = string.Empty;
+        private string _profileNaicsDescription = string.Empty;
+
+        public bool IsLeadProfileModalOpen { get => _isLeadProfileModalOpen; set => SetProperty(ref _isLeadProfileModalOpen, value); }
+        public LeadModel? ProfileLead { get => _profileLead; set => SetProperty(ref _profileLead, value); }
+
+        public int ProfileLeadIndex =>
+            ProfileLead != null ? FilteredPreviewLeads.IndexOf(ProfileLead) : -1;
+
+        public bool HasPreviousProfileLead => ProfileLeadIndex > 0;
+
+        public bool HasNextProfileLead =>
+            ProfileLeadIndex >= 0 && ProfileLeadIndex < FilteredPreviewLeads.Count - 1;
+
+        public string ProfilePositionText =>
+            ProfileLeadIndex >= 0
+                ? $"Lead {ProfileLeadIndex + 1:N0} of {FilteredPreviewLeads.Count:N0}"
+                : string.Empty;
+        public bool IsSavingProfile
+        {
+            get => _isSavingProfile;
+            set { if (SetProperty(ref _isSavingProfile, value)) CommandManager.InvalidateRequerySuggested(); }
+        }
+        public bool IsLoadingProfileHistory { get => _isLoadingProfileHistory; set => SetProperty(ref _isLoadingProfileHistory, value); }
+        public ObservableCollection<string> ProfileAgentOptions { get => _profileAgentOptions; set => SetProperty(ref _profileAgentOptions, value); }
+
+        public ObservableCollection<LeadAssignedClientInfo> ProfileAssignedClients
+        {
+            get => _profileAssignedClients;
+            set { if (SetProperty(ref _profileAssignedClients, value)) OnPropertyChanged(nameof(HasProfileAssignedClients)); }
+        }
+        public bool HasProfileAssignedClients => ProfileAssignedClients.Count > 0;
+
+        public ObservableCollection<LeadCallHistoryEntry> ProfileCallHistory
+        {
+            get => _profileCallHistory;
+            set { if (SetProperty(ref _profileCallHistory, value)) OnPropertyChanged(nameof(HasProfileCallHistory)); }
+        }
+        public bool HasProfileCallHistory => ProfileCallHistory.Count > 0;
+
+        private void SetProfileField(ref string field, string value, [System.Runtime.CompilerServices.CallerMemberName] string? propName = null)
+        {
+            if (SetProperty(ref field, value ?? string.Empty, propName))
+            {
+                OnPropertyChanged(nameof(HasProfileChanges));
+                CommandManager.InvalidateRequerySuggested();
+            }
+        }
+
+        public string ProfileCallDate
+        {
+            get => _profileCallDate;
+            set
+            {
+                if (SetProperty(ref _profileCallDate, value ?? string.Empty))
+                {
+                    OnPropertyChanged(nameof(ProfileSelectedDate));
+                    OnPropertyChanged(nameof(HasProfileChanges));
+                    CommandManager.InvalidateRequerySuggested();
+                }
+            }
+        }
+
+        public DateTime? ProfileSelectedDate
+        {
+            get => LeadModel.ParseCallDate(ProfileCallDate);
+            set
+            {
+                var formatted = value?.ToString("MM/dd/yy", System.Globalization.CultureInfo.InvariantCulture) ?? string.Empty;
+                if (ProfileCallDate != formatted) ProfileCallDate = formatted;
+            }
+        }
+
+        public string ProfileCallDisposition { get => _profileCallDisposition; set => SetProfileField(ref _profileCallDisposition, value); }
+        public string ProfileAssignedAgent { get => _profileAssignedAgent; set => SetProfileField(ref _profileAssignedAgent, value); }
+        public string ProfileNotes { get => _profileNotes; set => SetProfileField(ref _profileNotes, value); }
+        public string ProfileCallCount { get => _profileCallCount; set => SetProfileField(ref _profileCallCount, value); }
+        public string ProfileBusinessName { get => _profileBusinessName; set => SetProfileField(ref _profileBusinessName, value); }
+        public string ProfileContactName { get => _profileContactName; set => SetProfileField(ref _profileContactName, value); }
+        public string ProfileTitle { get => _profileTitle; set => SetProfileField(ref _profileTitle, value); }
+        public string ProfileCellNumber { get => _profileCellNumber; set => SetProfileField(ref _profileCellNumber, value); }
+        public string ProfileEmail { get => _profileEmail; set => SetProfileField(ref _profileEmail, value); }
+        public string ProfileFax { get => _profileFax; set => SetProfileField(ref _profileFax, value); }
+        public string ProfileWebsite { get => _profileWebsite; set => SetProfileField(ref _profileWebsite, value); }
+        public string ProfileAddress { get => _profileAddress; set => SetProfileField(ref _profileAddress, value); }
+        public string ProfileCity { get => _profileCity; set => SetProfileField(ref _profileCity, value); }
+        public string ProfileCounty { get => _profileCounty; set => SetProfileField(ref _profileCounty, value); }
+        public string ProfileState { get => _profileState; set => SetProfileField(ref _profileState, value); }
+        public string ProfileZipCode { get => _profileZipCode; set => SetProfileField(ref _profileZipCode, value); }
+        public string ProfileAnnualSales { get => _profileAnnualSales; set => SetProfileField(ref _profileAnnualSales, value); }
+        public string ProfileNumberOfEmployees { get => _profileNumberOfEmployees; set => SetProfileField(ref _profileNumberOfEmployees, value); }
+        public string ProfileSicCode { get => _profileSicCode; set => SetProfileField(ref _profileSicCode, value); }
+        public string ProfileSicDescription { get => _profileSicDescription; set => SetProfileField(ref _profileSicDescription, value); }
+        public string ProfileNaicsCode { get => _profileNaicsCode; set => SetProfileField(ref _profileNaicsCode, value); }
+        public string ProfileNaicsDescription { get => _profileNaicsDescription; set => SetProfileField(ref _profileNaicsDescription, value); }
+
+        public bool HasProfileChanges =>
+            _profileCallDate != _origCallDate ||
+            _profileCallDisposition != _origCallDisposition ||
+            _profileAssignedAgent != _origAssignedAgent ||
+            _profileNotes != _origNotes ||
+            _profileCallCount != _origCallCount ||
+            _profileBusinessName != _origBusinessName ||
+            _profileContactName != _origContactName ||
+            _profileTitle != _origTitle ||
+            _profileCellNumber != _origCellNumber ||
+            _profileEmail != _origEmail ||
+            _profileFax != _origFax ||
+            _profileWebsite != _origWebsite ||
+            _profileAddress != _origAddress ||
+            _profileCity != _origCity ||
+            _profileCounty != _origCounty ||
+            _profileState != _origState ||
+            _profileZipCode != _origZipCode ||
+            _profileAnnualSales != _origAnnualSales ||
+            _profileNumberOfEmployees != _origNumberOfEmployees ||
+            _profileSicCode != _origSicCode ||
+            _profileSicDescription != _origSicDescription ||
+            _profileNaicsCode != _origNaicsCode ||
+            _profileNaicsDescription != _origNaicsDescription;
+
+        private async Task ExecuteOpenLeadProfileAsync(LeadModel? lead)
+        {
+            if (lead == null) return;
+            ProfileLead = lead;
+
+            if (lead.AvailableAgentOptions != null)
+            {
+                ProfileAgentOptions = new ObservableCollection<string>(lead.AvailableAgentOptions);
+            }
+
+            _origCallDate = lead.CallDate ?? string.Empty;
+            _origCallDisposition = lead.CallDisposition ?? string.Empty;
+            _origAssignedAgent = lead.AssignedAgent ?? string.Empty;
+            _origNotes = lead.Notes ?? string.Empty;
+            _origCallCount = lead.CallCount.ToString();
+            _origBusinessName = lead.BusinessName ?? string.Empty;
+            _origContactName = lead.ContactName ?? string.Empty;
+            _origTitle = lead.Title ?? string.Empty;
+            _origCellNumber = lead.CellNumber ?? string.Empty;
+            _origEmail = lead.Email ?? string.Empty;
+            _origFax = lead.Fax ?? string.Empty;
+            _origWebsite = lead.Website ?? string.Empty;
+            _origAddress = lead.Address ?? string.Empty;
+            _origCity = lead.City ?? string.Empty;
+            _origCounty = lead.County ?? string.Empty;
+            _origState = lead.State ?? string.Empty;
+            _origZipCode = lead.ZipCode ?? string.Empty;
+            _origAnnualSales = lead.AnnualSales ?? string.Empty;
+            _origNumberOfEmployees = lead.NumberOfEmployees ?? string.Empty;
+            _origSicCode = lead.SicCode ?? string.Empty;
+            _origSicDescription = lead.SicDescription ?? string.Empty;
+            _origNaicsCode = lead.NaicsCode ?? string.Empty;
+            _origNaicsDescription = lead.NaicsDescription ?? string.Empty;
+
+            ProfileCallDate = _origCallDate;
+            ProfileCallDisposition = _origCallDisposition;
+            ProfileAssignedAgent = _origAssignedAgent;
+            ProfileNotes = _origNotes;
+            ProfileCallCount = _origCallCount;
+            ProfileBusinessName = _origBusinessName;
+            ProfileContactName = _origContactName;
+            ProfileTitle = _origTitle;
+            ProfileCellNumber = _origCellNumber;
+            ProfileEmail = _origEmail;
+            ProfileFax = _origFax;
+            ProfileWebsite = _origWebsite;
+            ProfileAddress = _origAddress;
+            ProfileCity = _origCity;
+            ProfileCounty = _origCounty;
+            ProfileState = _origState;
+            ProfileZipCode = _origZipCode;
+            ProfileAnnualSales = _origAnnualSales;
+            ProfileNumberOfEmployees = _origNumberOfEmployees;
+            ProfileSicCode = _origSicCode;
+            ProfileSicDescription = _origSicDescription;
+            ProfileNaicsCode = _origNaicsCode;
+            ProfileNaicsDescription = _origNaicsDescription;
+
+            OnPropertyChanged(nameof(HasProfileChanges));
+            OnPropertyChanged(nameof(HasPreviousProfileLead));
+            OnPropertyChanged(nameof(HasNextProfileLead));
+            OnPropertyChanged(nameof(ProfilePositionText));
+            CommandManager.InvalidateRequerySuggested();
+            ProfileAssignedClients = new ObservableCollection<LeadAssignedClientInfo>();
+            ProfileCallHistory = new ObservableCollection<LeadCallHistoryEntry>();
+            IsLeadProfileModalOpen = true;
+
+            IsLoadingProfileHistory = true;
+            try
+            {
+                var (ok, _, histData) = await ApiService.Instance.GetLeadHistoryAsync(lead.Id);
+                if (ok && histData != null)
+                {
+                    ProfileAssignedClients = new ObservableCollection<LeadAssignedClientInfo>(histData.AssignedClients ?? new List<LeadAssignedClientInfo>());
+                    ProfileCallHistory = new ObservableCollection<LeadCallHistoryEntry>(histData.History ?? new List<LeadCallHistoryEntry>());
+                }
+            }
+            finally
+            {
+                IsLoadingProfileHistory = false;
+            }
+        }
+
+        private async Task ExecuteUpdateLeadProfileAsync()
+        {
+            if (ProfileLead == null || !HasProfileChanges) return;
+
+            IsSavingProfile = true;
+            try
+            {
+                int parsedCallCount = int.TryParse(ProfileCallCount, out var cc) && cc >= 0 ? cc : ProfileLead.CallCount;
+                bool dispositionOrNotesChanged = _profileCallDisposition != _origCallDisposition || _profileNotes != _origNotes;
+
+                var payload = new
+                {
+                    call_date = ProfileCallDate,
+                    call_disposition = ProfileCallDisposition,
+                    assigned_agent = ProfileAssignedAgent,
+                    notes = ProfileNotes,
+                    call_count = parsedCallCount,
+                    business_name = ProfileBusinessName,
+                    contact_name = ProfileContactName,
+                    title = ProfileTitle,
+                    cell_number = ProfileCellNumber,
+                    email = ProfileEmail,
+                    fax = ProfileFax,
+                    website = ProfileWebsite,
+                    address = ProfileAddress,
+                    city = ProfileCity,
+                    county = ProfileCounty,
+                    state = ProfileState,
+                    zip_code = ProfileZipCode,
+                    annual_sales = ProfileAnnualSales,
+                    number_of_employees = ProfileNumberOfEmployees,
+                    sic_code = ProfileSicCode,
+                    sic_description = ProfileSicDescription,
+                    naics_code = ProfileNaicsCode,
+                    naics_description = ProfileNaicsDescription
+                };
+
+                var (ok, msg, _) = await ApiService.Instance.UpdateLeadAsync(ProfileLead.Id, payload);
+                if (ok)
+                {
+                    var prevCallback = ProfileLead.OnFieldChanged;
+                    ProfileLead.OnFieldChanged = null;
+                    try
+                    {
+                        ProfileLead.CallDate = ProfileCallDate;
+                        ProfileLead.CallDisposition = ProfileCallDisposition;
+                        ProfileLead.AssignedAgent = ProfileAssignedAgent;
+                        ProfileLead.Notes = ProfileNotes;
+                        ProfileLead.CallCount = parsedCallCount;
+                        ProfileLead.BusinessName = ProfileBusinessName;
+                        ProfileLead.ContactName = ProfileContactName;
+                        ProfileLead.Title = ProfileTitle;
+                        ProfileLead.CellNumber = ProfileCellNumber;
+                        ProfileLead.Email = ProfileEmail;
+                        ProfileLead.Fax = ProfileFax;
+                        ProfileLead.Website = ProfileWebsite;
+                        ProfileLead.Address = ProfileAddress;
+                        ProfileLead.City = ProfileCity;
+                        ProfileLead.County = ProfileCounty;
+                        ProfileLead.State = ProfileState;
+                        ProfileLead.ZipCode = ProfileZipCode;
+                        ProfileLead.AnnualSales = ProfileAnnualSales;
+                        ProfileLead.NumberOfEmployees = ProfileNumberOfEmployees;
+                        ProfileLead.SicCode = ProfileSicCode;
+                        ProfileLead.SicDescription = ProfileSicDescription;
+                        ProfileLead.NaicsCode = ProfileNaicsCode;
+                        ProfileLead.NaicsDescription = ProfileNaicsDescription;
+                    }
+                    finally
+                    {
+                        ProfileLead.OnFieldChanged = prevCallback;
+                    }
+
+                    if (dispositionOrNotesChanged)
+                    {
+                        var currentUser = ApiService.Instance.CurrentUser;
+                        if (currentUser != null && !string.Equals(currentUser.Role, "admin", StringComparison.OrdinalIgnoreCase))
+                        {
+                            await ApiService.Instance.UpdateLeadCallHistoryAsync(
+                                ProfileLead.Id,
+                                ProfileLead.LastCallHistoryId,
+                                currentUser.Id,
+                                ProfileCallDisposition,
+                                ProfileNotes);
+
+                            var (hOk, _, histData) = await ApiService.Instance.GetLeadHistoryAsync(ProfileLead.Id);
+                            if (hOk && histData != null)
+                            {
+                                ProfileCallHistory = new ObservableCollection<LeadCallHistoryEntry>(histData.History ?? new List<LeadCallHistoryEntry>());
+                            }
+                        }
+                    }
+
+                    _origCallDate = ProfileCallDate;
+                    _origCallDisposition = ProfileCallDisposition;
+                    _origAssignedAgent = ProfileAssignedAgent;
+                    _origNotes = ProfileNotes;
+                    _origCallCount = parsedCallCount.ToString();
+                    _origBusinessName = ProfileBusinessName;
+                    _origContactName = ProfileContactName;
+                    _origTitle = ProfileTitle;
+                    _origCellNumber = ProfileCellNumber;
+                    _origEmail = ProfileEmail;
+                    _origFax = ProfileFax;
+                    _origWebsite = ProfileWebsite;
+                    _origAddress = ProfileAddress;
+                    _origCity = ProfileCity;
+                    _origCounty = ProfileCounty;
+                    _origState = ProfileState;
+                    _origZipCode = ProfileZipCode;
+                    _origAnnualSales = ProfileAnnualSales;
+                    _origNumberOfEmployees = ProfileNumberOfEmployees;
+                    _origSicCode = ProfileSicCode;
+                    _origSicDescription = ProfileSicDescription;
+                    _origNaicsCode = ProfileNaicsCode;
+                    _origNaicsDescription = ProfileNaicsDescription;
+
+                    OnPropertyChanged(nameof(HasProfileChanges));
+                    ShowBanner($"✓ Lead '{ProfileBusinessName}' updated successfully.", isError: false);
+                }
+                else
+                {
+                    ShowBanner($"Update failed: {msg}", isError: true);
+                }
+            }
+            catch (Exception ex)
+            {
+                ShowBanner($"Update error: {ex.Message}", isError: true);
+            }
+            finally
+            {
+                IsSavingProfile = false;
+            }
+        }
+
+        private async Task ExecuteCallProfileLeadAsync()
+        {
+            if (ProfileLead == null) return;
+
+            var phone = !string.IsNullOrWhiteSpace(ProfileCellNumber)
+                ? ProfileCellNumber.Trim()
+                : ProfileLead.CellNumber;
+
+            if (string.IsNullOrWhiteSpace(phone))
+            {
+                ShowBanner("Please provide a phone number before calling.", isError: true);
+                return;
+            }
+
+            // Ensure row has the current phone if user edited it in the modal
+            if (ProfileLead.CellNumber != phone)
+            {
+                ProfileLead.CellNumber = phone;
+            }
+
+            var (success, error) = ZoomPhoneService.Dial(phone);
+            if (!success)
+            {
+                ShowBanner(error ?? "Could not initiate call via Zoom.", isError: true);
+                return;
+            }
+
+            var callerName = ApplyCallMetadata(ProfileLead);
+
+            // Sync modal fields without marking the form dirty
+            _origCallCount = ProfileLead.CallCount.ToString();
+            _origCallDate = ProfileLead.CallDate;
+            ProfileCallCount = _origCallCount;
+            ProfileCallDate = _origCallDate;
+
+            if (!string.IsNullOrWhiteSpace(callerName))
+            {
+                if (!ProfileAgentOptions.Contains(callerName))
+                {
+                    ProfileAgentOptions.Add(callerName);
+                }
+                _origAssignedAgent = callerName;
+                ProfileAssignedAgent = callerName;
+            }
+
+            OnPropertyChanged(nameof(HasProfileChanges));
+
+            ShowBanner($"✓ Calling {phone} via Zoom Phone. Call count updated to {ProfileLead.CallCount}.", isError: false);
+            await OpenScriptForActiveClientAsync(ProfileLead);
+
+            var currentUser = ApiService.Instance.CurrentUser;
+            if (currentUser != null && !string.Equals(currentUser.Role, "admin", StringComparison.OrdinalIgnoreCase))
+            {
+                var clientName = !string.IsNullOrWhiteSpace(_activePreviewClientName)
+                    ? _activePreviewClientName
+                    : ProfileLead.PrimaryClientName;
+
+                var (ok, _, entry) = await ApiService.Instance.LogLeadCallHistoryAsync(
+                    ProfileLead.Id,
+                    currentUser.Id,
+                    callerName ?? string.Empty,
+                    ProfileCallDisposition ?? string.Empty,
+                    ProfileNotes ?? string.Empty,
+                    ProfileLead.CallCount,
+                    clientName);
+
+                if (ok && entry != null)
+                {
+                    ProfileLead.LastCallHistoryId = entry.Id;
+                }
+
+                var (hOk, _, histData) = await ApiService.Instance.GetLeadHistoryAsync(ProfileLead.Id);
+                if (hOk && histData != null)
+                {
+                    ProfileCallHistory = new ObservableCollection<LeadCallHistoryEntry>(histData.History ?? new List<LeadCallHistoryEntry>());
+                }
+            }
+        }
+
+        private async Task ExecuteNavigateProfileLeadAsync(int delta)
+        {
+            var nextIdx = ProfileLeadIndex + delta;
+            if (nextIdx < 0 || nextIdx >= FilteredPreviewLeads.Count) return;
+
+            if (HasProfileChanges)
+            {
+                var result = System.Windows.MessageBox.Show(
+                    "You have unsaved changes on this lead. Do you want to save them before moving to the next lead?",
+                    "Unsaved Changes",
+                    System.Windows.MessageBoxButton.YesNoCancel,
+                    System.Windows.MessageBoxImage.Question);
+
+                if (result == System.Windows.MessageBoxResult.Cancel) return;
+                if (result == System.Windows.MessageBoxResult.Yes)
+                {
+                    await ExecuteUpdateLeadProfileAsync();
+                }
+            }
+
+            await ExecuteOpenLeadProfileAsync(FilteredPreviewLeads[nextIdx]);
+        }
+
+        // ----------------------------------------------------------------
+        // Script Preview Methods (Agent View-Only)
+        // ----------------------------------------------------------------
+        private async Task ExecuteViewScriptAsync(ClientModel? client)
+        {
+            if (client == null) return;
+
+            // If content is not yet populated, fetch from API
+            if (string.IsNullOrEmpty(client.ScriptContent))
+            {
+                IsLoading = true;
+                try
+                {
+                    var (success, _, data) = await ApiService.Instance.GetClientScriptAsync(client.Id);
+                    if (success && data != null)
+                    {
+                        client.ScriptContent = data.ScriptContent;
+                    }
+                }
+                finally
+                {
+                    IsLoading = false;
+                }
+            }
+
+            // Open as independent, resizable Window
+            ShowScriptWindow(client);
+        }
+
+        private ClientModel? ResolveActiveClient(LeadModel? lead)
+        {
+            if (_activePreviewClient != null)
+                return _activePreviewClient;
+
+            var clientName = !string.IsNullOrWhiteSpace(_activePreviewClientName)
+                ? _activePreviewClientName
+                : lead?.PrimaryClientName;
+
+            if (!string.IsNullOrWhiteSpace(clientName) && AssignedClients != null)
+            {
+                return AssignedClients.FirstOrDefault(c =>
+                    string.Equals(c.FullName?.Trim(), clientName.Trim(), StringComparison.OrdinalIgnoreCase));
+            }
+
+            return null;
+        }
+
+        private async Task OpenScriptForActiveClientAsync(LeadModel? lead)
+        {
+            var client = ResolveActiveClient(lead);
+            if (client == null) return;
+
+            if (string.IsNullOrEmpty(client.ScriptContent))
+            {
+                try
+                {
+                    var (success, _, data) = await ApiService.Instance.GetClientScriptAsync(client.Id);
+                    if (success && data != null)
+                    {
+                        client.ScriptContent = data.ScriptContent;
+                        if (!string.IsNullOrWhiteSpace(data.ScriptName))
+                            client.ScriptName = data.ScriptName;
+                        if (!string.IsNullOrWhiteSpace(data.ScriptSize))
+                            client.ScriptSize = data.ScriptSize;
+                    }
+                }
+                catch
+                {
+                    return;
+                }
+            }
+
+            if (string.IsNullOrWhiteSpace(client.ScriptContent))
+                return;
+
+            ShowScriptWindow(client);
+        }
+
+        private void ShowScriptWindow(ClientModel client)
+        {
+            System.Windows.Application.Current.Dispatcher.Invoke(() =>
+            {
+                if (_activeScriptWindow != null && _activeScriptWindow.IsLoaded && _activeScriptClientId == client.Id)
+                {
+                    if (_activeScriptWindow.WindowState == System.Windows.WindowState.Minimized)
+                        _activeScriptWindow.WindowState = System.Windows.WindowState.Normal;
+                    _activeScriptWindow.Activate();
+                    return;
+                }
+
+                if (_activeScriptWindow != null && _activeScriptWindow.IsLoaded)
+                {
+                    _activeScriptWindow.Close();
+                }
+
+                var win = new Views.ScriptViewerWindow(client, client.ScriptContent);
+                win.Closed += (_, _) =>
+                {
+                    if (ReferenceEquals(_activeScriptWindow, win))
+                    {
+                        _activeScriptWindow = null;
+                        _activeScriptClientId = 0;
+                    }
+                };
+                _activeScriptWindow = win;
+                _activeScriptClientId = client.Id;
+                win.Show();
+                win.Activate();
+            });
+        }
+
+        private void ExecuteCopyScriptText()
+        {
+            if (!string.IsNullOrEmpty(SelectedScriptContent))
+            {
+                if (IsScriptTextMode)
+                {
+                    System.Windows.Clipboard.SetText(SelectedScriptContent);
+                    ShowBanner("✓ Calling script copied to clipboard!", isError: false);
+                }
+                else
+                {
+                    ExecuteOpenScriptExternal();
+                }
+            }
+        }
+
+        private void ExecuteOpenScriptExternal()
+        {
+            if (SelectedScriptClient == null || string.IsNullOrEmpty(SelectedScriptContent)) return;
+
+            try
+            {
+                string fileName = SelectedScriptName;
+                if (string.IsNullOrWhiteSpace(fileName)) fileName = "Calling_Script.txt";
+
+                string tempFolder = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "LMS_Scripts");
+                System.IO.Directory.CreateDirectory(tempFolder);
+                string tempPath = System.IO.Path.Combine(tempFolder, fileName);
+
+                if (IsScriptTextMode)
+                {
+                    System.IO.File.WriteAllText(tempPath, SelectedScriptContent);
+                }
+                else
+                {
+                    byte[] bytes = Convert.FromBase64String(SelectedScriptContent);
+                    System.IO.File.WriteAllBytes(tempPath, bytes);
+                }
+
+                System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(tempPath)
+                {
+                    UseShellExecute = true
+                });
+            }
+            catch (Exception ex)
+            {
+                ShowBanner($"Could not open document: {ex.Message}", isError: true);
+            }
+        }
+
+        private void ShowBanner(string message, bool isError)
+        {
+            StatusBannerMessage = message;
+            IsBannerError       = isError;
+            IsBannerVisible     = true;
         }
     }
 }

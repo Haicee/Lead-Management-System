@@ -33,11 +33,11 @@ class AuthController
             Response::error('Username and password are required.', 422);
         }
 
-        // Look up user
+        // Look up user (case-insensitive username)
         $stmt = $this->db->prepare("
             SELECT id, username, password, full_name, email, role, is_active 
             FROM users 
-            WHERE username = ?
+            WHERE LOWER(username) = LOWER(?)
             LIMIT 1
         ");
         $stmt->execute([$username]);
@@ -52,9 +52,20 @@ class AuthController
             Response::error('This account has been deactivated. Contact your administrator.', 403);
         }
 
-        // Verify password against bcrypt hash
-        if (!password_verify($password, $user['password'])) {
+        // Verify password case-insensitively (supports both normalized lowercase hashes and legacy mixed-case hashes)
+        $lowerPassword = function_exists('mb_strtolower') ? mb_strtolower($password, 'UTF-8') : strtolower($password);
+        $isExactMatch = password_verify($password, $user['password']);
+        $isLowerMatch = !$isExactMatch && $lowerPassword !== $password && password_verify($lowerPassword, $user['password']);
+
+        if (!$isExactMatch && !$isLowerMatch) {
             Response::error('Invalid username or password.', 401);
+        }
+
+        // Normalize legacy mixed-case hash to lowercase on login so future logins are case-insensitive
+        if ($isExactMatch && $lowerPassword !== $password && !password_verify($lowerPassword, $user['password'])) {
+            $rehash = password_hash($lowerPassword, PASSWORD_BCRYPT);
+            $rehashStmt = $this->db->prepare("UPDATE users SET password = ? WHERE id = ?");
+            $rehashStmt->execute([$rehash, $user['id']]);
         }
 
         // Update last login timestamp
