@@ -41,6 +41,7 @@ namespace LeadManagement.Desktop.ViewModels
         private List<LeadModel> _allPreviewLeads = new();
         private string _activePreviewClientName = string.Empty;
         private ClientModel? _activePreviewClient;
+        private ClientFileModel? _activePreviewFile;
         private Views.ScriptViewerWindow? _activeScriptWindow;
         private int _activeScriptClientId;
 
@@ -77,6 +78,7 @@ namespace LeadManagement.Desktop.ViewModels
             PreviewFileCommand        = new RelayCommand<ClientFileModel>(async f => await ExecutePreviewFileAsync(f));
             ViewClientLeadsCommand    = new RelayCommand<ClientModel>(async c => await ExecuteViewClientLeadsAsync(c));
             ClosePreviewCommand       = new RelayCommand(ExecuteClosePreview);
+            RefreshPreviewCommand     = new RelayCommand(async () => await ExecuteRefreshPreviewAsync(), () => !IsLoadingPreview);
             CallLeadCommand           = new RelayCommand<LeadModel>(ExecuteCallLead);
             OpenLeadProfileCommand    = new RelayCommand<LeadModel>(async l => await ExecuteOpenLeadProfileAsync(l));
             CloseLeadProfileCommand   = new RelayCommand(() => IsLeadProfileModalOpen = false);
@@ -293,6 +295,7 @@ namespace LeadManagement.Desktop.ViewModels
         public ICommand PreviewFileCommand { get; }
         public ICommand ViewClientLeadsCommand { get; }
         public ICommand ClosePreviewCommand { get; }
+        public ICommand RefreshPreviewCommand { get; }
         public ICommand CallLeadCommand { get; }
         public ICommand OpenLeadProfileCommand { get; }
         public ICommand CloseLeadProfileCommand { get; }
@@ -372,6 +375,7 @@ namespace LeadManagement.Desktop.ViewModels
 
             IsLoadingPreview = true;
             IsPreviewOpen    = true;
+            _activePreviewFile = file;
             _activePreviewClientName = file.ClientName ?? string.Empty;
             _activePreviewClient = AssignedClients.FirstOrDefault(c => c.Id == file.ClientId);
             PreviewTitle     = file.FileName;
@@ -488,6 +492,7 @@ namespace LeadManagement.Desktop.ViewModels
 
             IsLoadingPreview = true;
             IsPreviewOpen    = true;
+            _activePreviewFile = null;
             _activePreviewClient = client;
             _activePreviewClientName = client.FullName ?? string.Empty;
             PreviewTitle     = $"{client.FullName}'s Assigned Leads";
@@ -597,9 +602,28 @@ namespace LeadManagement.Desktop.ViewModels
             }
         }
 
+        private async Task ExecuteRefreshPreviewAsync()
+        {
+            var savedSearch = PreviewSearchText;
+            if (_activePreviewFile != null)
+            {
+                await ExecutePreviewFileAsync(_activePreviewFile);
+            }
+            else if (_activePreviewClient != null)
+            {
+                await ExecuteViewClientLeadsAsync(_activePreviewClient);
+            }
+            if (!string.IsNullOrEmpty(savedSearch))
+            {
+                PreviewSearchText = savedSearch;
+            }
+        }
+
         private void ExecuteClosePreview()
         {
             IsPreviewOpen = false;
+            _activePreviewFile = null;
+            _activePreviewClient = null;
             PreviewSearchText = string.Empty;
             _allPreviewLeads.Clear();
             FilteredPreviewLeads = new ObservableCollection<LeadModel>();

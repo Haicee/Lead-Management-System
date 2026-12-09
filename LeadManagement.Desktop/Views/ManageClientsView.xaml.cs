@@ -15,7 +15,7 @@ namespace LeadManagement.Desktop.Views
 
         private async void ManageClientsView_Loaded(object sender, RoutedEventArgs e)
         {
-            if (DataContext is ManageClientsViewModel vm)
+            if (Services.ApiService.Instance.CurrentUser != null && DataContext is ManageClientsViewModel vm)
             {
                 await vm.LoadClientsAsync();
             }

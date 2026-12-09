@@ -1,4 +1,4 @@
-﻿<UserControl x:Class="LeadManagement.Desktop.Views.UserShellView"
+<UserControl x:Class="LeadManagement.Desktop.Views.UserShellView"
              xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
@@ -557,6 +557,15 @@
                                 <TextBlock Text="{Binding UserDashboard.PreviewSubtitle}" FontSize="12.5"
                                            Foreground="{StaticResource TextSecondaryBrush}" Margin="0,3,0,0"/>
                             </StackPanel>
+
+                            <!-- Refresh Leads Button -->
+                            <Button Grid.Column="2"
+                                    Content="⟳ Refresh"
+                                    Command="{Binding UserDashboard.RefreshPreviewCommand}"
+                                    Style="{StaticResource SecondaryButtonStyle}"
+                                    Padding="14,8"
+                                    VerticalAlignment="Center"
+                                    ToolTip="Reload latest leads, calls, and edits from the central server"/>
 
                              
                         </Grid>

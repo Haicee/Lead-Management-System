@@ -3,22 +3,217 @@
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
              xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
-             mc:Ignorable="d" 
-             d:DesignHeight="700" d:DesignWidth="1000">
+             xmlns:viewmodels="clr-namespace:LeadManagement.Desktop.ViewModels"
+             mc:Ignorable="d"
+             d:DataContext="{d:DesignInstance Type=viewmodels:SettingsViewModel, IsDesignTimeCreatable=True}"
+             d:DesignHeight="750" d:DesignWidth="1050"
+             FontFamily="{StaticResource AppFontFamily}">
 
-    <Grid Margin="32">
-        <Border Style="{StaticResource CardBorderStyle}" Padding="32">
-            <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center">
-                <Border Background="#F3E8FF" CornerRadius="12" Width="64" Height="64" HorizontalAlignment="Center" Margin="0,0,0,16">
-                    <TextBlock Text="⚙️" FontSize="28" HorizontalAlignment="Center" VerticalAlignment="Center" />
-                </Border>
-                <TextBlock Text="Application Settings" FontSize="22" FontWeight="Bold" Foreground="{StaticResource TextPrimaryBrush}" HorizontalAlignment="Center" />
-                <TextBlock Text="Configure XAMPP API endpoints, user preferences, lead scoring thresholds, and export formats." 
-                           FontSize="14" Foreground="{StaticResource TextSecondaryBrush}" HorizontalAlignment="Center" Margin="0,6,0,24" TextAlignment="Center" MaxWidth="500" />
-                <Border Background="#F1F5F9" CornerRadius="6" Padding="14,10" HorizontalAlignment="Center">
-                    <TextBlock Text="Settings &amp; backend configuration storage" FontSize="12" Foreground="{StaticResource TextSecondaryBrush}" />
-                </Border>
+    <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+        <StackPanel Margin="32,28,32,32" MaxWidth="920" HorizontalAlignment="Left">
+
+            <!-- Page Header -->
+            <StackPanel Margin="0,0,0,24">
+                <TextBlock Text="Application Settings"
+                           FontSize="24"
+                           FontWeight="Bold"
+                           Foreground="{StaticResource TextPrimaryBrush}" />
+                <TextBlock Text="Configure the central API server endpoint so all Admin and Agent computers on your LAN stay synchronized."
+                           FontSize="13"
+                           Foreground="{StaticResource TextSecondaryBrush}"
+                           TextWrapping="Wrap"
+                           Margin="0,4,0,0" />
             </StackPanel>
-        </Border>
-    </Grid>
+
+            <!-- Card 1: Central Server Connection -->
+            <Border Style="{StaticResource CardBorderStyle}" Padding="26,24" Margin="0,0,0,20">
+                <StackPanel>
+                    <Grid Margin="0,0,0,16">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+
+                        <StackPanel Grid.Column="0">
+                            <TextBlock Text="Central Server Connection"
+                                       FontSize="16"
+                                       FontWeight="Bold"
+                                       Foreground="{StaticResource TextPrimaryBrush}" />
+                            <TextBlock Text="All leads, batches, client assignments, call logs, and edits are stored in the server pointed to below."
+                                       FontSize="12.5"
+                                       Foreground="{StaticResource TextSecondaryBrush}"
+                                       TextWrapping="Wrap"
+                                       Margin="0,3,0,0" />
+                        </StackPanel>
+
+                        <Border Grid.Column="1"
+                                Background="{Binding ConnectionModeBadgeBg}"
+                                CornerRadius="10"
+                                Padding="12,5"
+                                VerticalAlignment="Center"
+                                Margin="12,0,0,0">
+                            <TextBlock Text="{Binding ConnectionModeLabel}"
+                                       FontSize="11.5"
+                                       FontWeight="SemiBold"
+                                       Foreground="{Binding ConnectionModeBadgeFg}" />
+                        </Border>
+                    </Grid>
+
+                    <!-- Current Active Endpoint Banner -->
+                    <Border Background="#F8FAFC" BorderBrush="#E2E8F0" BorderThickness="1" CornerRadius="6" Padding="12,9" Margin="0,0,0,16">
+                        <StackPanel Orientation="Horizontal">
+                            <TextBlock Text="Active Endpoint: " FontSize="12" FontWeight="SemiBold" Foreground="#64748B" />
+                            <TextBlock Text="{Binding ActiveServerUrl}" FontSize="12" FontWeight="Bold" Foreground="{StaticResource TextPrimaryBrush}" />
+                        </StackPanel>
+                    </Border>
+
+                    <!-- Input Field -->
+                    <TextBlock Text="SERVER API BASE URL"
+                               FontSize="11"
+                               FontWeight="Bold"
+                               Foreground="#64748B"
+                               Margin="0,0,0,6" />
+                    <TextBox Text="{Binding ServerUrlInput, UpdateSourceTrigger=PropertyChanged}"
+                             Style="{StaticResource ModernTextBoxStyle}"
+                             IsEnabled="{Binding IsTestingConnection, Converter={StaticResource InverseBoolConverter}}"
+                             Margin="0,0,0,6" />
+                    <TextBlock Text="All PCs default to the centralized server http://192.168.123.10/lms-api so uploaded leads, clients, and edits automatically sync across every computer."
+                               FontSize="11.5"
+                               Foreground="#64748B"
+                               TextWrapping="Wrap"
+                               Margin="0,0,0,16" />
+
+                    <!-- Status Alert -->
+                    <Border CornerRadius="8"
+                            BorderThickness="1"
+                            Padding="14,10"
+                            Margin="0,0,0,16"
+                            Visibility="{Binding HasConnectionStatus, Converter={StaticResource BooleanToVisibilityConverter}}">
+                        <Border.Style>
+                            <Style TargetType="Border">
+                                <Setter Property="Background" Value="#ECFDF5" />
+                                <Setter Property="BorderBrush" Value="#A7F3D0" />
+                                <Style.Triggers>
+                                    <DataTrigger Binding="{Binding IsConnectionError}" Value="True">
+                                        <Setter Property="Background" Value="#FEF2F2" />
+                                        <Setter Property="BorderBrush" Value="#FECACA" />
+                                    </DataTrigger>
+                                </Style.Triggers>
+                            </Style>
+                        </Border.Style>
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+                            <TextBlock Grid.Column="0"
+                                       Text="{Binding ConnectionStatusMessage}"
+                                       FontSize="12.5"
+                                       FontWeight="SemiBold"
+                                       TextWrapping="Wrap"
+                                       VerticalAlignment="Center">
+                                <TextBlock.Style>
+                                    <Style TargetType="TextBlock">
+                                        <Setter Property="Foreground" Value="#065F46" />
+                                        <Style.Triggers>
+                                            <DataTrigger Binding="{Binding IsConnectionError}" Value="True">
+                                                <Setter Property="Foreground" Value="#DC2626" />
+                                            </DataTrigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </TextBlock.Style>
+                            </TextBlock>
+                            <Button Grid.Column="1"
+                                    Content="✕"
+                                    Command="{Binding DismissStatusCommand}"
+                                    Background="Transparent"
+                                    BorderThickness="0"
+                                    Foreground="#64748B"
+                                    FontSize="12"
+                                    Cursor="Hand"
+                                    Padding="4,2"
+                                    Margin="8,0,0,0" />
+                        </Grid>
+                    </Border>
+
+                    <!-- Action Buttons -->
+                    <StackPanel Orientation="Horizontal" Margin="0,0,0,14">
+                        <Button Content="{Binding TestButtonText}"
+                                Command="{Binding TestConnectionCommand}"
+                                Style="{StaticResource SecondaryButtonStyle}"
+                                Padding="16,9"
+                                Margin="0,0,10,0" />
+                        <Button Content="✓ Save Server URL"
+                                Command="{Binding SaveServerUrlCommand}"
+                                Style="{StaticResource PrimaryButtonStyle}"
+                                Padding="18,9"
+                                Margin="0,0,10,0" />
+                        <Button Content="↺ Reset to Default (192.168.123.10)"
+                                Command="{Binding ResetToDefaultCommand}"
+                                Style="{StaticResource SecondaryButtonStyle}"
+                                Padding="14,9" />
+                    </StackPanel>
+
+                    <TextBlock FontSize="11" Foreground="#94A3B8" TextWrapping="Wrap">
+                        <Run Text="Saved locally on this computer at: " />
+                        <Run Text="{Binding ConfigFileLocation, Mode=OneWay}" />
+                    </TextBlock>
+                </StackPanel>
+            </Border>
+
+            <!-- Card 2: LAN Multi-Computer Deployment Guide -->
+            <Border Style="{StaticResource CardBorderStyle}" Padding="26,24">
+                <StackPanel>
+                    <TextBlock Text="LAN Multi-Computer Setup Guide"
+                               FontSize="16"
+                               FontWeight="Bold"
+                               Foreground="{StaticResource TextPrimaryBrush}"
+                               Margin="0,0,0,4" />
+                    <TextBlock Text="Follow these steps once so all Admin and Agent computers share the same live database."
+                               FontSize="12.5"
+                               Foreground="{StaticResource TextSecondaryBrush}"
+                               Margin="0,0,0,16" />
+
+                    <!-- This Computer's Detected LAN URL -->
+                    <Border Background="#EFF6FF" BorderBrush="#BFDBFE" BorderThickness="1" CornerRadius="8" Padding="14,12" Margin="0,0,0,16">
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+                            <StackPanel Grid.Column="0" VerticalAlignment="Center">
+                                <TextBlock Text="THIS PC'S LAN API URL (SHARE THIS IF THIS IS THE HOST PC)"
+                                           FontSize="10.5"
+                                           FontWeight="Bold"
+                                           Foreground="#1D4ED8" />
+                                <TextBlock Text="{Binding LocalLanUrlHint}"
+                                           FontSize="13.5"
+                                           FontWeight="Bold"
+                                           Foreground="#0F172A"
+                                           Margin="0,3,0,0" />
+                            </StackPanel>
+                            <Button Grid.Column="1"
+                                    Content="📋 Copy LAN URL"
+                                    Command="{Binding CopyLanUrlCommand}"
+                                    Style="{StaticResource SecondaryButtonStyle}"
+                                    Padding="12,7"
+                                    VerticalAlignment="Center"
+                                    Margin="12,0,0,0" />
+                        </Grid>
+                    </Border>
+
+                    <!-- Checklist -->
+                    <StackPanel Margin="2,0,0,0">
+                        <TextBlock Text="1. Main Server PC (192.168.123.10): Keep XAMPP Apache and MySQL running. All uploaded leads and edits are stored centrally here."
+                                   FontSize="12.5" Foreground="#334155" TextWrapping="Wrap" Margin="0,0,0,8" />
+                        <TextBlock Text="2. Windows Firewall on 192.168.123.10: Allow inbound TCP port 80 (Apache HTTP) on Private/Work networks so other LAN computers can reach it."
+                                   FontSize="12.5" Foreground="#334155" TextWrapping="Wrap" Margin="0,0,0,8" />
+                        <TextBlock Text="3. Other Admin &amp; Agent PCs: Every build automatically connects to http://192.168.123.10/lms-api by default—just sign in and all data stays synchronized."
+                                   FontSize="12.5" Foreground="#334155" TextWrapping="Wrap" />
+                    </StackPanel>
+                </StackPanel>
+            </Border>
+
+        </StackPanel>
+    </ScrollViewer>
 </UserControl>

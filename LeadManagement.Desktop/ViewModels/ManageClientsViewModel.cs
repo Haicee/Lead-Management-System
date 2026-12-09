@@ -64,6 +64,9 @@ namespace LeadManagement.Desktop.ViewModels
         private ObservableCollection<LeadModel> _previewLeads = new();
         private ObservableCollection<LeadModel> _filteredPreviewLeads = new();
         private List<LeadModel> _allPreviewLeads = new();
+        private ClientModel? _activePreviewClient;
+        private ClientListModel? _activePreviewList;
+        private ClientFileModel? _activePreviewFile;
 
         // Loading Modal State (for upload and export operations with cancellation)
         private bool _isLoadingModalOpen;
@@ -126,6 +129,7 @@ namespace LeadManagement.Desktop.ViewModels
             ConfirmRenameListCommand = new RelayCommand(async () => await ExecuteConfirmRenameListAsync(), () => !IsRenamingList);
             DeleteClientListCommand = new RelayCommand<ClientListModel>(async l => await ExecuteDeleteClientListAsync(l));
             ClosePreviewCommand  = new RelayCommand(ExecuteClosePreview);
+            RefreshPreviewCommand = new RelayCommand(async () => await ExecuteRefreshPreviewAsync(), () => !IsLoadingPreview);
             DismissBannerCommand = new RelayCommand(ExecuteDismissBanner);
             CallLeadCommand      = new RelayCommand<LeadModel>(ExecuteCallLead);
             CancelLoadingModalCommand = new RelayCommand(ExecuteCancelLoadingModal);
@@ -417,6 +421,7 @@ namespace LeadManagement.Desktop.ViewModels
             }
         }
         public ICommand ClosePreviewCommand { get; }
+        public ICommand RefreshPreviewCommand { get; }
         public ICommand DismissBannerCommand { get; }
         public ICommand CallLeadCommand { get; }
         public ICommand CancelLoadingModalCommand { get; }
@@ -1212,6 +1217,10 @@ namespace LeadManagement.Desktop.ViewModels
         {
             if (file == null) return;
 
+            _activePreviewFile = file;
+            _activePreviewClient = null;
+            _activePreviewList = null;
+
             IsLoadingPreview = true;
             IsPreviewOpen    = true;
             PreviewTitle     = file.FileName;
@@ -1306,6 +1315,10 @@ namespace LeadManagement.Desktop.ViewModels
         private async Task ExecuteViewClientLeadsAsync(ClientModel? client)
         {
             if (client == null) return;
+
+            _activePreviewClient = client;
+            _activePreviewList = null;
+            _activePreviewFile = null;
 
             IsLoadingPreview = true;
             IsPreviewOpen    = true;
@@ -1511,6 +1524,10 @@ namespace LeadManagement.Desktop.ViewModels
         private async Task ExecuteViewClientListAsync(ClientListModel? list)
         {
             if (list == null) return;
+
+            _activePreviewList = list;
+            _activePreviewClient = null;
+            _activePreviewFile = null;
 
             IsLoadingPreview  = true;
             IsPreviewOpen     = true;
@@ -1782,9 +1799,33 @@ namespace LeadManagement.Desktop.ViewModels
             }
         }
 
+        private async Task ExecuteRefreshPreviewAsync()
+        {
+            var savedSearch = PreviewSearchText;
+            if (_activePreviewList != null)
+            {
+                await ExecuteViewClientListAsync(_activePreviewList);
+            }
+            else if (_activePreviewClient != null)
+            {
+                await ExecuteViewClientLeadsAsync(_activePreviewClient);
+            }
+            else if (_activePreviewFile != null)
+            {
+                await ExecutePreviewFileAsync(_activePreviewFile);
+            }
+            if (!string.IsNullOrEmpty(savedSearch))
+            {
+                PreviewSearchText = savedSearch;
+            }
+        }
+
         private void ExecuteClosePreview()
         {
             IsPreviewOpen = false;
+            _activePreviewClient = null;
+            _activePreviewList = null;
+            _activePreviewFile = null;
             PreviewSearchText = string.Empty;
             _allPreviewLeads.Clear();
             FilteredPreviewLeads = new ObservableCollection<LeadModel>();

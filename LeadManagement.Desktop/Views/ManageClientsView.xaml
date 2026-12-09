@@ -344,6 +344,15 @@
                         <TextBlock Text="{Binding PreviewSubtitle}" FontSize="12.5"
                                    Foreground="{StaticResource TextSecondaryBrush}" Margin="0,3,0,0"/>
                     </StackPanel>
+
+                    <!-- Refresh Leads Button -->
+                    <Button Grid.Column="2"
+                            Content="⟳ Refresh"
+                            Command="{Binding RefreshPreviewCommand}"
+                            Style="{StaticResource SecondaryButtonStyle}"
+                            Padding="14,8"
+                            VerticalAlignment="Center"
+                            ToolTip="Reload latest leads and edits from the central server"/>
  
                 </Grid>
             </Border>

@@ -1,4 +1,4 @@
-﻿<Window x:Class="LeadManagement.Desktop.MainWindow"
+<Window x:Class="LeadManagement.Desktop.MainWindow"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
@@ -474,12 +474,12 @@
                     </views:ManageClientsView>
 
                     <!-- 7. Settings View -->
-                    <views:SettingsView>
+                    <views:SettingsView DataContext="{Binding Settings}">
                         <views:SettingsView.Style>
                             <Style TargetType="UserControl">
                                 <Setter Property="Visibility" Value="Collapsed" />
                                 <Style.Triggers>
-                                    <DataTrigger Binding="{Binding CurrentView}" Value="Settings">
+                                    <DataTrigger Binding="{Binding DataContext.CurrentView, RelativeSource={RelativeSource AncestorType=Window}}" Value="Settings">
                                         <Setter Property="Visibility" Value="Visible" />
                                     </DataTrigger>
                                 </Style.Triggers>

@@ -43,9 +43,6 @@ namespace LeadManagement.Desktop.ViewModels
                 _exportCts?.Cancel();
                 ExportModalStatus = "Cancelling export...";
             });
-
-            // Load batches from the database
-            _ = LoadBatchesAsync();
         }
 
         // --- Batch Master List Properties ---

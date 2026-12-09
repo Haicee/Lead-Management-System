@@ -2,6 +2,7 @@ using System;
 using System.Collections.ObjectModel;
 using System.Threading.Tasks;
 using System.Windows.Input;
+using System.Windows.Threading;
 using LeadManagement.Desktop.Models;
 using LeadManagement.Desktop.Services;
 
@@ -25,6 +26,7 @@ namespace LeadManagement.Desktop.ViewModels
         private string _totalUsers = "0";
         private bool _isLoadingDashboard = false;
         private ObservableCollection<AdminActivityModel> _adminActivities = new();
+        private readonly DispatcherTimer _dashboardRefreshTimer;
 
         public MainViewModel()
         {
@@ -34,6 +36,20 @@ namespace LeadManagement.Desktop.ViewModels
             NavigateCommand = new RelayCommand(ExecuteNavigate);
             ToggleSidebarCommand = new RelayCommand(ExecuteToggleSidebar);
             RefreshDashboardCommand = new RelayCommand(async () => await LoadDashboardStatsAsync());
+
+            _dashboardRefreshTimer = new DispatcherTimer
+            {
+                Interval = TimeSpan.FromSeconds(15)
+            };
+            _dashboardRefreshTimer.Tick += (_, _) =>
+            {
+                if (IsLoggedIn && IsAdmin && CurrentView == "Dashboard")
+                {
+                    _ = LoadDashboardStatsAsync();
+                }
+            };
+
+            Settings.ServerUrlApplied += OnServerUrlApplied;
         }
 
         public string AppTitle => "Leads Management System";
@@ -45,6 +61,7 @@ namespace LeadManagement.Desktop.ViewModels
         public UserManagementViewModel UserManagement { get; } = new();
         public UserDashboardViewModel UserDashboard { get; } = new();
         public ManageClientsViewModel ManageClients { get; } = new();
+        public SettingsViewModel Settings { get; } = new();
 
         // --- Active User Display (populated from API response) ---
 
@@ -180,6 +197,7 @@ namespace LeadManagement.Desktop.ViewModels
                     OnPropertyChanged(nameof(IsMasterlistActive));
                     OnPropertyChanged(nameof(IsImportLeadsActive));
                     OnPropertyChanged(nameof(IsImportHistoryActive));
+                    OnPropertyChanged(nameof(IsManageClientsActive));
                     OnPropertyChanged(nameof(IsUserManagementActive));
                     OnPropertyChanged(nameof(IsSettingsActive));
                 }
@@ -281,12 +299,14 @@ namespace LeadManagement.Desktop.ViewModels
 
                     // Clear sensitive data from memory
                     Password = string.Empty;
+                    Settings.IsLoginServerEditorOpen = false;
 
                     // Transition to the main dashboard
                     IsLoggedIn = true;
                     if (IsAdmin)
                     {
                         CurrentView = "Dashboard";
+                        _dashboardRefreshTimer.Start();
                         _ = LoadDashboardStatsAsync();
                     }
                     else
@@ -309,6 +329,7 @@ namespace LeadManagement.Desktop.ViewModels
 
         private void ExecuteLogout()
         {
+            _dashboardRefreshTimer.Stop();
             ApiService.Instance.Logout();
 
             // Reset all login state
@@ -319,6 +340,35 @@ namespace LeadManagement.Desktop.ViewModels
             ActiveUser = string.Empty;
             ActiveUserRole = string.Empty;
             CurrentView = "Dashboard";
+
+            // Clear cached session metrics & agent workspace
+            TotalLeads = "0";
+            TotalClients = "0";
+            TotalUsers = "0";
+            AdminActivities.Clear();
+            OnPropertyChanged(nameof(HasActivities));
+            UserDashboard.AssignedClients.Clear();
+            UserDashboard.IsPreviewOpen = false;
+        }
+
+        private void OnServerUrlApplied(object? sender, string newBaseUrl)
+        {
+            LoginErrorMessage = string.Empty;
+
+            if (!IsLoggedIn) return;
+
+            if (IsAdmin)
+            {
+                _ = LoadDashboardStatsAsync();
+                if (CurrentView == "LeadMasterlist") _ = Masterlist.LoadLeadsAsync();
+                else if (CurrentView == "ImportHistory") _ = ImportHistory.LoadBatchesAsync();
+                else if (CurrentView == "UserManagement") _ = UserManagement.LoadUsersAsync();
+                else if (CurrentView == "ManageClients") _ = ManageClients.LoadClientsAsync();
+            }
+            else
+            {
+                _ = UserDashboard.LoadAssignedClientsAsync();
+            }
         }
 
         private void ExecuteNavigate(object? parameter)
@@ -337,6 +387,10 @@ namespace LeadManagement.Desktop.ViewModels
                 else if (destination == "ImportHistory")
                 {
                     _ = ImportHistory.LoadBatchesAsync();
+                }
+                else if (destination == "ManageClients")
+                {
+                    _ = ManageClients.LoadClientsAsync();
                 }
                 else if (destination == "UserManagement")
                 {

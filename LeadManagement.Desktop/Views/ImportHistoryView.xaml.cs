@@ -14,7 +14,7 @@ namespace LeadManagement.Desktop.Views
 
         private void ImportHistoryView_Loaded(object sender, RoutedEventArgs e)
         {
-            if (DataContext is ImportHistoryViewModel vm)
+            if (Services.ApiService.Instance.CurrentUser != null && DataContext is ImportHistoryViewModel vm)
             {
                 _ = vm.LoadBatchesAsync();
             }

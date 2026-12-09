@@ -1,7 +1,9 @@
 using System;
+using System.IO;
 using System.Net.Http;
 using System.Text;
 using System.Text.Json;
+using System.Threading;
 using System.Threading.Tasks;
 using LeadManagement.Desktop.Models;
 
@@ -9,15 +11,36 @@ namespace LeadManagement.Desktop.Services
 {
     /// <summary>
     /// Centralized HTTP client for communicating with the PHP REST API backend.
-    /// All API calls go through this service.
+    /// All API calls go through this service. Supports persistent dynamic server URL configuration for LAN deployments.
     /// </summary>
     public class ApiService
     {
         private static readonly Lazy<ApiService> _instance = new(() => new ApiService());
         public static ApiService Instance => _instance.Value;
 
+        public const string DefaultBaseUrl = "http://192.168.123.10/lms-api";
+
         private readonly HttpClient _httpClient;
-        private const string BaseUrl = "http://localhost/lms-api";
+        private string _baseUrl = DefaultBaseUrl;
+
+        private static string ConfigFilePath => Path.Combine(
+            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+            "LeadManagementSystem",
+            "server-config.json");
+
+        private static string BundledConfigFilePath => Path.Combine(
+            AppContext.BaseDirectory,
+            "server-config.json");
+
+        /// <summary>
+        /// Active API base URL (without trailing slash), e.g. http://192.168.123.10/lms-api.
+        /// </summary>
+        public string BaseUrl => _baseUrl;
+
+        /// <summary>
+        /// Raised whenever the active server BaseUrl is updated.
+        /// </summary>
+        public event EventHandler<string>? ServerUrlChanged;
 
         /// <summary>
         /// The auth token received after a successful login.
@@ -33,10 +56,219 @@ namespace LeadManagement.Desktop.Services
         {
             _httpClient = new HttpClient
             {
-                BaseAddress = new Uri(BaseUrl + "/"),
                 Timeout = TimeSpan.FromMinutes(5)
             };
             _httpClient.DefaultRequestHeaders.Add("Accept", "application/json");
+            LoadSavedServerUrl();
+        }
+
+        private string BuildUrl(string endpoint)
+        {
+            var trimmedBase = (_baseUrl ?? DefaultBaseUrl).TrimEnd('/');
+            var trimmedEndpoint = (endpoint ?? string.Empty).TrimStart('/');
+            return string.IsNullOrEmpty(trimmedEndpoint) ? trimmedBase : $"{trimmedBase}/{trimmedEndpoint}";
+        }
+
+        private Task<HttpResponseMessage> GetApiAsync(string endpoint, CancellationToken ct = default)
+            => _httpClient.GetAsync(BuildUrl(endpoint), ct);
+
+        private Task<HttpResponseMessage> PostApiAsync(string endpoint, HttpContent content, CancellationToken ct = default)
+            => _httpClient.PostAsync(BuildUrl(endpoint), content, ct);
+
+        private string ConnectionErrorMessage()
+            => $"Cannot connect to server ({BaseUrl}). Please ensure XAMPP Apache & MySQL are running on the host PC and reachable on your network.";
+
+        /// <summary>
+        /// Validates and normalizes a user-entered server URL.
+        /// Automatically adds http:// if missing and strips trailing slashes.
+        /// </summary>
+        public static bool TryNormalizeServerUrl(string? rawUrl, out string normalizedUrl, out string? errorMessage)
+        {
+            normalizedUrl = string.Empty;
+            errorMessage = null;
+
+            var trimmed = (rawUrl ?? string.Empty).Trim();
+            if (string.IsNullOrWhiteSpace(trimmed))
+            {
+                errorMessage = "Please enter a server URL (e.g. http://192.168.1.50/lms-api).";
+                return false;
+            }
+
+            if (!trimmed.StartsWith("http://", StringComparison.OrdinalIgnoreCase) &&
+                !trimmed.StartsWith("https://", StringComparison.OrdinalIgnoreCase))
+            {
+                trimmed = "http://" + trimmed;
+            }
+
+            trimmed = trimmed.TrimEnd('/');
+
+            if (!Uri.TryCreate(trimmed, UriKind.Absolute, out var uri) ||
+                (uri.Scheme != Uri.UriSchemeHttp && uri.Scheme != Uri.UriSchemeHttps) ||
+                string.IsNullOrWhiteSpace(uri.Host))
+            {
+                errorMessage = "Invalid URL format. Example: http://192.168.1.50/lms-api";
+                return false;
+            }
+
+            normalizedUrl = trimmed;
+            return true;
+        }
+
+        private void LoadSavedServerUrl()
+        {
+            try
+            {
+                string? pathToRead = File.Exists(ConfigFilePath)
+                    ? ConfigFilePath
+                    : (File.Exists(BundledConfigFilePath) ? BundledConfigFilePath : null);
+
+                if (pathToRead == null)
+                {
+                    _baseUrl = DefaultBaseUrl;
+                    return;
+                }
+
+                var json = File.ReadAllText(pathToRead);
+                using var doc = JsonDocument.Parse(json);
+                if (doc.RootElement.TryGetProperty("base_url", out var urlProp))
+                {
+                    var saved = urlProp.GetString();
+                    bool isManualOverride = doc.RootElement.TryGetProperty("manual_override", out var overrideProp) &&
+                                            overrideProp.ValueKind == JsonValueKind.True;
+
+                    // Automatically upgrade legacy un-pinned localhost configs to the centralized server IP
+                    if (!isManualOverride &&
+                        string.Equals(saved?.Trim().TrimEnd('/'), "http://localhost/lms-api", StringComparison.OrdinalIgnoreCase))
+                    {
+                        _baseUrl = DefaultBaseUrl;
+                        return;
+                    }
+
+                    if (TryNormalizeServerUrl(saved, out var normalized, out _))
+                    {
+                        _baseUrl = normalized;
+                        return;
+                    }
+                }
+            }
+            catch
+            {
+                // Fall back to centralized default if config cannot be read
+            }
+
+            _baseUrl = DefaultBaseUrl;
+        }
+
+        /// <summary>
+        /// Saves and activates a new server BaseUrl for this computer.
+        /// </summary>
+        public (bool Success, string Message) SetServerUrl(string rawUrl, bool isManualOverride = true)
+        {
+            if (!TryNormalizeServerUrl(rawUrl, out var normalized, out var error))
+            {
+                return (false, error ?? "Invalid server URL.");
+            }
+
+            try
+            {
+                var dir = Path.GetDirectoryName(ConfigFilePath);
+                if (!string.IsNullOrEmpty(dir))
+                {
+                    Directory.CreateDirectory(dir);
+                }
+
+                var payload = JsonSerializer.Serialize(
+                    new { base_url = normalized, manual_override = isManualOverride },
+                    new JsonSerializerOptions { WriteIndented = true });
+                File.WriteAllText(ConfigFilePath, payload);
+
+                _baseUrl = normalized;
+                ServerUrlChanged?.Invoke(this, _baseUrl);
+                return (true, $"Server URL saved: {_baseUrl}");
+            }
+            catch (Exception ex)
+            {
+                return (false, $"Failed to save server configuration: {ex.Message}");
+            }
+        }
+
+        /// <summary>
+        /// Resets the active server URL back to the centralized default (http://192.168.123.10/lms-api).
+        /// </summary>
+        public (bool Success, string Message) ResetServerUrl()
+            => SetServerUrl(DefaultBaseUrl, isManualOverride: false);
+
+        /// <summary>
+        /// Pings GET /health on the specified (or active) server URL to verify connectivity.
+        /// </summary>
+        public async Task<(bool Success, string Message, string? ServerTime)> TestConnectionAsync(
+            string? rawUrl = null,
+            CancellationToken cancellationToken = default)
+        {
+            string targetBase;
+            if (string.IsNullOrWhiteSpace(rawUrl))
+            {
+                targetBase = BaseUrl;
+            }
+            else if (!TryNormalizeServerUrl(rawUrl, out targetBase, out var error))
+            {
+                return (false, error ?? "Invalid server URL.", null);
+            }
+
+            var healthUrl = $"{targetBase}/health";
+
+            using var timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+            timeoutCts.CancelAfter(TimeSpan.FromSeconds(8));
+
+            try
+            {
+                var response = await _httpClient.GetAsync(healthUrl, timeoutCts.Token);
+                var body = await response.Content.ReadAsStringAsync(timeoutCts.Token);
+
+                ApiResponse<JsonElement>? result = null;
+                try
+                {
+                    result = JsonSerializer.Deserialize<ApiResponse<JsonElement>>(body);
+                }
+                catch (JsonException)
+                {
+                    // Handled below
+                }
+
+                if (result != null && result.Success)
+                {
+                    string? serverTime = null;
+                    string? version = null;
+                    if (result.Data.ValueKind == JsonValueKind.Object)
+                    {
+                        if (result.Data.TryGetProperty("time", out var timeProp))
+                            serverTime = timeProp.GetString();
+                        if (result.Data.TryGetProperty("version", out var verProp))
+                            version = verProp.GetString();
+                    }
+
+                    var verText = string.IsNullOrWhiteSpace(version) ? "" : $" (v{version})";
+                    return (true, $"Connected to Lead Management System API{verText} at {targetBase}.", serverTime);
+                }
+
+                return (false, $"Server responded (HTTP {(int)response.StatusCode}), but the LMS API was not found at {targetBase}. Make sure the URL ends with /lms-api.", null);
+            }
+            catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
+            {
+                return (false, $"Connection timed out reaching {targetBase}. Verify the host IP address and that both PCs are on the same LAN.", null);
+            }
+            catch (OperationCanceledException)
+            {
+                return (false, "Connection test cancelled.", null);
+            }
+            catch (HttpRequestException)
+            {
+                return (false, $"Cannot reach {targetBase}. Ensure XAMPP Apache is running on the host PC and port 80 is allowed in Windows Firewall.", null);
+            }
+            catch (Exception ex)
+            {
+                return (false, $"Connection check failed: {ex.Message}", null);
+            }
         }
 
         /// <summary>
@@ -51,7 +283,7 @@ namespace LeadManagement.Desktop.Services
                 var json = JsonSerializer.Serialize(payload);
                 var content = new StringContent(json, Encoding.UTF8, "application/json");
 
-                var response = await _httpClient.PostAsync("auth/login", content);
+                var response = await PostApiAsync("auth/login", content);
                 var responseBody = await response.Content.ReadAsStringAsync();
 
                 var result = JsonSerializer.Deserialize<ApiResponse<LoginData>>(responseBody);
@@ -77,7 +309,7 @@ namespace LeadManagement.Desktop.Services
             }
             catch (HttpRequestException)
             {
-                return (false, "Cannot connect to the server. Please ensure XAMPP Apache is running.");
+                return (false, ConnectionErrorMessage());
             }
             catch (TaskCanceledException)
             {
@@ -148,7 +380,7 @@ namespace LeadManagement.Desktop.Services
                     var json = JsonSerializer.Serialize(payload);
                     var content = new StringContent(json, Encoding.UTF8, "application/json");
 
-                    var response = await _httpClient.PostAsync("leads/import", content, cancellationToken);
+                    var response = await PostApiAsync("leads/import", content, cancellationToken);
                     var responseBody = await response.Content.ReadAsStringAsync(cancellationToken);
 
                     ApiResponse<ImportResultData>? result = null;
@@ -243,7 +475,7 @@ namespace LeadManagement.Desktop.Services
                 if (!string.IsNullOrWhiteSpace(state) && state != "All States") queryParams.Add($"state={Uri.EscapeDataString(state)}");
 
                 var url = "leads" + (queryParams.Count > 0 ? "?" + string.Join("&", queryParams) : "");
-                var response = await _httpClient.GetAsync(url);
+                var response = await GetApiAsync(url);
                 var responseBody = await response.Content.ReadAsStringAsync();
 
                 var result = JsonSerializer.Deserialize<ApiResponse<LeadListData>>(responseBody);
@@ -272,7 +504,7 @@ namespace LeadManagement.Desktop.Services
         {
             try
             {
-                var response = await _httpClient.GetAsync("leads/filters");
+                var response = await GetApiAsync("leads/filters");
                 var responseBody = await response.Content.ReadAsStringAsync();
                 var result = JsonSerializer.Deserialize<ApiResponse<LeadFiltersData>>(responseBody);
                 return result?.Data;
@@ -296,7 +528,7 @@ namespace LeadManagement.Desktop.Services
                 var json = JsonSerializer.Serialize(request);
                 var content = new StringContent(json, Encoding.UTF8, "application/json");
 
-                var response = await _httpClient.PostAsync("leads/query", content, cancellationToken);
+                var response = await PostApiAsync("leads/query", content, cancellationToken);
                 var responseBody = await response.Content.ReadAsStringAsync(cancellationToken);
 
                 var result = JsonSerializer.Deserialize<ApiResponse<LeadQueryResultData>>(responseBody);
@@ -329,7 +561,7 @@ namespace LeadManagement.Desktop.Services
         {
             try
             {
-                var response = await _httpClient.GetAsync("batches");
+                var response = await GetApiAsync("batches");
                 var responseBody = await response.Content.ReadAsStringAsync();
                 var result = JsonSerializer.Deserialize<ApiResponse<System.Collections.Generic.List<ImportBatchModel>>>(responseBody);
 
@@ -357,7 +589,7 @@ namespace LeadManagement.Desktop.Services
         {
             try
             {
-                var response = await _httpClient.GetAsync($"batches/{batchId}/leads");
+                var response = await GetApiAsync($"batches/{batchId}/leads");
                 var responseBody = await response.Content.ReadAsStringAsync();
                 var result = JsonSerializer.Deserialize<ApiResponse<LeadListData>>(responseBody);
 
@@ -389,7 +621,7 @@ namespace LeadManagement.Desktop.Services
                 var json = JsonSerializer.Serialize(payload);
                 var content = new StringContent(json, Encoding.UTF8, "application/json");
 
-                var response = await _httpClient.PostAsync("batches/delete", content);
+                var response = await PostApiAsync("batches/delete", content);
                 var responseBody = await response.Content.ReadAsStringAsync();
                 var result = JsonSerializer.Deserialize<ApiResponse<object>>(responseBody);
 
@@ -420,7 +652,7 @@ namespace LeadManagement.Desktop.Services
         {
             try
             {
-                var response = await _httpClient.GetAsync("users");
+                var response = await GetApiAsync("users");
                 var responseBody = await response.Content.ReadAsStringAsync();
                 var result = JsonSerializer.Deserialize<ApiResponse<System.Collections.Generic.List<UserModel>>>(responseBody);
 
@@ -465,7 +697,7 @@ namespace LeadManagement.Desktop.Services
                 var json = JsonSerializer.Serialize(payload);
                 var content = new StringContent(json, Encoding.UTF8, "application/json");
 
-                var response = await _httpClient.PostAsync("users", content);
+                var response = await PostApiAsync("users", content);
                 var responseBody = await response.Content.ReadAsStringAsync();
 
                 var result = JsonSerializer.Deserialize<ApiResponse<UserModel>>(responseBody);
@@ -515,7 +747,7 @@ namespace LeadManagement.Desktop.Services
                 var json = JsonSerializer.Serialize(payload);
                 var content = new StringContent(json, Encoding.UTF8, "application/json");
 
-                var response = await _httpClient.PostAsync("users/update", content);
+                var response = await PostApiAsync("users/update", content);
                 var responseBody = await response.Content.ReadAsStringAsync();
 
                 var result = JsonSerializer.Deserialize<ApiResponse<UserModel>>(responseBody);
@@ -548,7 +780,7 @@ namespace LeadManagement.Desktop.Services
                 var json = JsonSerializer.Serialize(payload);
                 var content = new StringContent(json, Encoding.UTF8, "application/json");
 
-                var response = await _httpClient.PostAsync("users/delete", content);
+                var response = await PostApiAsync("users/delete", content);
                 var responseBody = await response.Content.ReadAsStringAsync();
 
                 var result = JsonSerializer.Deserialize<ApiResponse<object>>(responseBody);
@@ -583,7 +815,7 @@ namespace LeadManagement.Desktop.Services
             try
             {
                 var endpoint = agentId.HasValue && agentId.Value > 0 ? $"clients?agent_id={agentId.Value}" : "clients";
-                var response = await _httpClient.GetAsync(endpoint);
+                var response = await GetApiAsync(endpoint);
                 var responseBody = await response.Content.ReadAsStringAsync();
                 var result = JsonSerializer.Deserialize<ApiResponse<System.Collections.Generic.List<ClientModel>>>(responseBody);
                 if (result == null) return (false, "Unable to parse server response.", null);
@@ -601,7 +833,7 @@ namespace LeadManagement.Desktop.Services
                 var payload = new { first_name = firstName.Trim(), last_name = lastName.Trim() };
                 var json = JsonSerializer.Serialize(payload);
                 var content = new StringContent(json, Encoding.UTF8, "application/json");
-                var response = await _httpClient.PostAsync("clients", content);
+                var response = await PostApiAsync("clients", content);
                 var responseBody = await response.Content.ReadAsStringAsync();
                 var result = JsonSerializer.Deserialize<ApiResponse<ClientModel>>(responseBody);
                 if (result == null) return (false, "Unable to parse server response.", null);
@@ -622,7 +854,7 @@ namespace LeadManagement.Desktop.Services
                 var payload = new { file_name = fileName, file_size = fileSize, user_id = CurrentUser?.Id, leads = leads };
                 var json = JsonSerializer.Serialize(payload);
                 var content = new StringContent(json, Encoding.UTF8, "application/json");
-                var response = await _httpClient.PostAsync($"clients/{clientId}/files", content, ct);
+                var response = await PostApiAsync($"clients/{clientId}/files", content, ct);
                 var responseBody = await response.Content.ReadAsStringAsync(ct);
                 var result = JsonSerializer.Deserialize<ApiResponse<ClientFileModel>>(responseBody);
                 if (result == null) return (false, "Unable to parse server response.", null);
@@ -654,7 +886,7 @@ namespace LeadManagement.Desktop.Services
                 };
                 var json = JsonSerializer.Serialize(payload);
                 var content = new StringContent(json, Encoding.UTF8, "application/json");
-                var response = await _httpClient.PostAsync("leads/assign", content);
+                var response = await PostApiAsync("leads/assign", content);
                 var responseBody = await response.Content.ReadAsStringAsync();
                 var result = JsonSerializer.Deserialize<ApiResponse<JsonElement>>(responseBody);
                 if (result == null) return (false, "Unable to parse server response.", 0);
@@ -678,7 +910,7 @@ namespace LeadManagement.Desktop.Services
         {
             try
             {
-                var response = await _httpClient.GetAsync("leads/drafts");
+                var response = await GetApiAsync("leads/drafts");
                 var body = await response.Content.ReadAsStringAsync();
                 var result = JsonSerializer.Deserialize<ApiResponse<System.Collections.Generic.List<LeadDraftModel>>>(body);
                 if (result == null) return (false, "Unable to parse server response.", new());
@@ -704,7 +936,7 @@ namespace LeadManagement.Desktop.Services
                 };
                 var json = JsonSerializer.Serialize(payload);
                 var content = new StringContent(json, Encoding.UTF8, "application/json");
-                var response = await _httpClient.PostAsync("leads/drafts", content);
+                var response = await PostApiAsync("leads/drafts", content);
                 var body = await response.Content.ReadAsStringAsync();
                 var result = JsonSerializer.Deserialize<ApiResponse<LeadDraftModel>>(body);
                 if (result == null) return (false, "Unable to parse server response.", null);
@@ -729,7 +961,7 @@ namespace LeadManagement.Desktop.Services
                 };
                 var json = JsonSerializer.Serialize(payload);
                 var content = new StringContent(json, Encoding.UTF8, "application/json");
-                var response = await _httpClient.PostAsync($"leads/drafts/{draftId}/assign", content);
+                var response = await PostApiAsync($"leads/drafts/{draftId}/assign", content);
                 var body = await response.Content.ReadAsStringAsync();
                 var result = JsonSerializer.Deserialize<ApiResponse<JsonElement>>(body);
                 if (result == null) return (false, "Unable to parse server response.", 0);
@@ -753,7 +985,7 @@ namespace LeadManagement.Desktop.Services
         {
             try
             {
-                var response = await _httpClient.PostAsync($"leads/drafts/{draftId}/delete", new StringContent("{}", Encoding.UTF8, "application/json"));
+                var response = await PostApiAsync($"leads/drafts/{draftId}/delete", new StringContent("{}", Encoding.UTF8, "application/json"));
                 var body = await response.Content.ReadAsStringAsync();
                 var result = JsonSerializer.Deserialize<ApiResponse<object>>(body);
                 if (result == null) return (false, "Unable to parse server response.");
@@ -771,7 +1003,7 @@ namespace LeadManagement.Desktop.Services
                 var payload = new { agent_ids = agentIds };
                 var json = JsonSerializer.Serialize(payload);
                 var content = new StringContent(json, Encoding.UTF8, "application/json");
-                var response = await _httpClient.PostAsync($"clients/{clientId}/assign", content);
+                var response = await PostApiAsync($"clients/{clientId}/assign", content);
                 var responseBody = await response.Content.ReadAsStringAsync();
                 var result = JsonSerializer.Deserialize<ApiResponse<object>>(responseBody);
                 if (result == null) return (false, "Unable to parse server response.");
@@ -789,7 +1021,7 @@ namespace LeadManagement.Desktop.Services
                 var payload = new { id = fileId };
                 var json = JsonSerializer.Serialize(payload);
                 var content = new StringContent(json, Encoding.UTF8, "application/json");
-                var response = await _httpClient.PostAsync("clients/files/delete", content);
+                var response = await PostApiAsync("clients/files/delete", content);
                 var responseBody = await response.Content.ReadAsStringAsync();
                 var result = JsonSerializer.Deserialize<ApiResponse<object>>(responseBody);
                 if (result == null) return (false, "Unable to parse server response.");
@@ -806,7 +1038,7 @@ namespace LeadManagement.Desktop.Services
         {
             try
             {
-                var response = await _httpClient.GetAsync($"clients/files/{fileId}/leads", ct);
+                var response = await GetApiAsync($"clients/files/{fileId}/leads", ct);
                 var responseBody = await response.Content.ReadAsStringAsync(ct);
                 var result = JsonSerializer.Deserialize<ApiResponse<ClientFileLeadsData>>(responseBody);
                 if (result == null) return (false, "Unable to parse server response.", null);
@@ -822,7 +1054,7 @@ namespace LeadManagement.Desktop.Services
         {
             try
             {
-                var response = await _httpClient.GetAsync($"clients/{clientId}/leads");
+                var response = await GetApiAsync($"clients/{clientId}/leads");
                 var responseBody = await response.Content.ReadAsStringAsync();
                 var result = JsonSerializer.Deserialize<ApiResponse<ClientLeadsData>>(responseBody);
                 if (result == null) return (false, "Unable to parse server response.", null);
@@ -839,7 +1071,7 @@ namespace LeadManagement.Desktop.Services
         {
             try
             {
-                var response = await _httpClient.GetAsync($"clients/lists/{listId}/leads", ct);
+                var response = await GetApiAsync($"clients/lists/{listId}/leads", ct);
                 var responseBody = await response.Content.ReadAsStringAsync(ct);
                 var result = JsonSerializer.Deserialize<ApiResponse<ClientListLeadsData>>(responseBody);
                 if (result == null) return (false, "Unable to parse server response.", null);
@@ -858,7 +1090,7 @@ namespace LeadManagement.Desktop.Services
                 var payload = new { list_name = listName.Trim() };
                 var json = JsonSerializer.Serialize(payload);
                 var content = new StringContent(json, Encoding.UTF8, "application/json");
-                var response = await _httpClient.PostAsync($"clients/lists/{listId}/rename", content);
+                var response = await PostApiAsync($"clients/lists/{listId}/rename", content);
                 var responseBody = await response.Content.ReadAsStringAsync();
                 var result = JsonSerializer.Deserialize<ApiResponse<object>>(responseBody);
                 if (result == null) return (false, "Unable to parse server response.");
@@ -876,7 +1108,7 @@ namespace LeadManagement.Desktop.Services
                 var payload = new { id = listId };
                 var json = JsonSerializer.Serialize(payload);
                 var content = new StringContent(json, Encoding.UTF8, "application/json");
-                var response = await _httpClient.PostAsync("clients/lists/delete", content);
+                var response = await PostApiAsync("clients/lists/delete", content);
                 var responseBody = await response.Content.ReadAsStringAsync();
                 var result = JsonSerializer.Deserialize<ApiResponse<object>>(responseBody);
                 if (result == null) return (false, "Unable to parse server response.");
@@ -893,7 +1125,7 @@ namespace LeadManagement.Desktop.Services
             {
                 var json = JsonSerializer.Serialize(payload);
                 var content = new StringContent(json, Encoding.UTF8, "application/json");
-                var response = await _httpClient.PostAsync($"leads/{leadId}", content);
+                var response = await PostApiAsync($"leads/{leadId}", content);
                 var responseBody = await response.Content.ReadAsStringAsync();
                 var result = JsonSerializer.Deserialize<ApiResponse<LeadModel>>(responseBody);
                 if (result == null) return (false, "Unable to parse server response.", null);
@@ -908,7 +1140,7 @@ namespace LeadManagement.Desktop.Services
         {
             try
             {
-                var response = await _httpClient.GetAsync($"leads/{leadId}/history");
+                var response = await GetApiAsync($"leads/{leadId}/history");
                 var responseBody = await response.Content.ReadAsStringAsync();
                 var result = JsonSerializer.Deserialize<ApiResponse<LeadHistoryData>>(responseBody);
                 if (result == null) return (false, "Unable to parse server response.", null);
@@ -935,7 +1167,7 @@ namespace LeadManagement.Desktop.Services
                 };
                 var json = JsonSerializer.Serialize(payload);
                 var content = new StringContent(json, Encoding.UTF8, "application/json");
-                var response = await _httpClient.PostAsync($"leads/{leadId}/call-history", content);
+                var response = await PostApiAsync($"leads/{leadId}/call-history", content);
                 var responseBody = await response.Content.ReadAsStringAsync();
                 var result = JsonSerializer.Deserialize<ApiResponse<LeadCallHistoryEntry>>(responseBody);
                 if (result == null) return (false, "Unable to parse server response.", null);
@@ -960,7 +1192,7 @@ namespace LeadManagement.Desktop.Services
                 };
                 var json = JsonSerializer.Serialize(payload);
                 var content = new StringContent(json, Encoding.UTF8, "application/json");
-                var response = await _httpClient.PostAsync($"leads/{leadId}/call-history/update", content);
+                var response = await PostApiAsync($"leads/{leadId}/call-history/update", content);
                 var responseBody = await response.Content.ReadAsStringAsync();
                 var result = JsonSerializer.Deserialize<ApiResponse<object>>(responseBody);
                 if (result == null) return (false, "Unable to parse server response.");
@@ -975,7 +1207,7 @@ namespace LeadManagement.Desktop.Services
         {
             try
             {
-                var response = await _httpClient.GetAsync($"clients/{clientId}/script");
+                var response = await GetApiAsync($"clients/{clientId}/script");
                 var responseBody = await response.Content.ReadAsStringAsync();
                 var result = JsonSerializer.Deserialize<ApiResponse<ClientScriptData>>(responseBody);
                 if (result == null) return (false, "Unable to parse server response.", null);
@@ -1000,7 +1232,7 @@ namespace LeadManagement.Desktop.Services
                 };
                 var json = JsonSerializer.Serialize(payload);
                 var content = new StringContent(json, Encoding.UTF8, "application/json");
-                var response = await _httpClient.PostAsync($"clients/{clientId}/script", content);
+                var response = await PostApiAsync($"clients/{clientId}/script", content);
                 var responseBody = await response.Content.ReadAsStringAsync();
                 var result = JsonSerializer.Deserialize<ApiResponse<ClientScriptData>>(responseBody);
                 if (result == null) return (false, "Unable to parse server response.", null);
@@ -1015,7 +1247,7 @@ namespace LeadManagement.Desktop.Services
         {
             try
             {
-                var response = await _httpClient.PostAsync($"clients/{clientId}/script/delete", new StringContent("{}", Encoding.UTF8, "application/json"));
+                var response = await PostApiAsync($"clients/{clientId}/script/delete", new StringContent("{}", Encoding.UTF8, "application/json"));
                 var responseBody = await response.Content.ReadAsStringAsync();
                 var result = JsonSerializer.Deserialize<ApiResponse<object>>(responseBody);
                 if (result == null) return (false, "Unable to parse server response.");
@@ -1033,7 +1265,7 @@ namespace LeadManagement.Desktop.Services
                 var payload = new { id = clientId };
                 var json = JsonSerializer.Serialize(payload);
                 var content = new StringContent(json, Encoding.UTF8, "application/json");
-                var response = await _httpClient.PostAsync("clients/delete", content);
+                var response = await PostApiAsync("clients/delete", content);
                 var responseBody = await response.Content.ReadAsStringAsync();
                 var result = JsonSerializer.Deserialize<ApiResponse<object>>(responseBody);
                 if (result == null) return (false, "Unable to parse server response.");
@@ -1050,7 +1282,7 @@ namespace LeadManagement.Desktop.Services
         {
             try
             {
-                var response = await _httpClient.GetAsync("dashboard/stats");
+                var response = await GetApiAsync("dashboard/stats");
                 var responseBody = await response.Content.ReadAsStringAsync();
                 var result = JsonSerializer.Deserialize<ApiResponse<DashboardStatsData>>(responseBody);
 
@@ -1090,7 +1322,7 @@ namespace LeadManagement.Desktop.Services
 
                 var json = JsonSerializer.Serialize(payload);
                 var content = new StringContent(json, Encoding.UTF8, "application/json");
-                var response = await _httpClient.PostAsync("activities", content);
+                var response = await PostApiAsync("activities", content);
                 var responseBody = await response.Content.ReadAsStringAsync();
                 var result = JsonSerializer.Deserialize<ApiResponse<object>>(responseBody);
 
@@ -1111,3 +1343,4 @@ namespace LeadManagement.Desktop.Services
         }
     }
 }
+

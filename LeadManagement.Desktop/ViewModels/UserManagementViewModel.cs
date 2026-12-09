@@ -60,8 +60,6 @@ namespace LeadManagement.Desktop.ViewModels
             AvailableRoles    = new ObservableCollection<string> { "User", "Admin" };
             AvailableStatuses = new ObservableCollection<string> { "Active", "Inactive" };
             RoleFilters       = new ObservableCollection<string> { "All Roles", "Admins Only", "Agents Only" };
-
-            _ = LoadUsersAsync();
         }
 
         // ── Collections ────────────────────────────────────────────────

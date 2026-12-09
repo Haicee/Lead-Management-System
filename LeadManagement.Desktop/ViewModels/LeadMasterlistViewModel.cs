@@ -65,9 +65,6 @@ namespace LeadManagement.Desktop.ViewModels
 
             // Pre-warm Zoom in background for instant click-to-dial
             _ = Task.Run(() => ZoomPhoneService.EnsureZoomRunning());
-
-            // High performance parallel startup: load distinct filter options and fetch initial 1,000 page
-            _ = InitializeAsync();
         }
 
         private async Task InitializeAsync()
