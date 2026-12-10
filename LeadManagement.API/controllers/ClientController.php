@@ -225,7 +225,7 @@ class ClientController
                 $agentId = !empty($lead['assigned_agent_id']) ? (int)$lead['assigned_agent_id'] : null;
                 $agent = trim($lead['assigned_agent'] ?? $lead['agent'] ?? '');
                 $notes = trim($lead['notes'] ?? '');
-                $callCount = isset($lead['call_count']) && $lead['call_count'] !== '' ? (int)$lead['call_count'] : 1;
+                $callCount = isset($lead['call_count']) && $lead['call_count'] !== '' ? (int)$lead['call_count'] : 0;
                 $email = trim($lead['email'] ?? '');
 
                 $stmtLead->execute([

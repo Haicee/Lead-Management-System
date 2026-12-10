@@ -930,7 +930,7 @@ namespace LeadManagement.Desktop.ViewModels
         private string _origCallDisposition = string.Empty;
         private string _origAssignedAgent = string.Empty;
         private string _origNotes = string.Empty;
-        private string _origCallCount = "1";
+        private string _origCallCount = "0";
         private string _origBusinessName = string.Empty;
         private string _origContactName = string.Empty;
         private string _origTitle = string.Empty;
@@ -954,7 +954,7 @@ namespace LeadManagement.Desktop.ViewModels
         private string _profileCallDisposition = string.Empty;
         private string _profileAssignedAgent = string.Empty;
         private string _profileNotes = string.Empty;
-        private string _profileCallCount = "1";
+        private string _profileCallCount = "0";
         private string _profileBusinessName = string.Empty;
         private string _profileContactName = string.Empty;
         private string _profileTitle = string.Empty;

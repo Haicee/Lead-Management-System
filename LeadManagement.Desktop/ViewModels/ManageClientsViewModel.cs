@@ -1989,11 +1989,11 @@ namespace LeadManagement.Desktop.ViewModels
                 if (mapping.CallCountIndex >= 0 && mapping.CallCountIndex < parts.Length)
                 {
                     var rawCalls = parts[mapping.CallCountIndex].Trim();
-                    lead.CallCount = int.TryParse(rawCalls, out var cc) && cc > 0 ? cc : 1;
+                    lead.CallCount = int.TryParse(rawCalls, out var cc) && cc >= 0 ? cc : 0;
                 }
                 else
                 {
-                    lead.CallCount = 1;
+                    lead.CallCount = 0;
                 }
 
                 records.Add(lead);
@@ -2068,11 +2068,11 @@ namespace LeadManagement.Desktop.ViewModels
                 if (mapping.CallCountIndex >= 0 && mapping.CallCountIndex < parts.Length)
                 {
                     var rawCalls = parts[mapping.CallCountIndex].Trim();
-                    lead.CallCount = int.TryParse(rawCalls, out var cc) && cc > 0 ? cc : 1;
+                    lead.CallCount = int.TryParse(rawCalls, out var cc) && cc >= 0 ? cc : 0;
                 }
                 else
                 {
-                    lead.CallCount = 1;
+                    lead.CallCount = 0;
                 }
 
                 records.Add(lead);

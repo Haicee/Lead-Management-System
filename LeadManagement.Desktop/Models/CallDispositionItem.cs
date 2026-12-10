@@ -18,30 +18,35 @@ namespace LeadManagement.Desktop.Models
     }
 
     /// <summary>
-    /// Master list and lookup helper for all 18 call dispositions with exact color coding.
+    /// Master list and lookup helper for all 23 call dispositions with exact color coding.
     /// </summary>
     public static class CallDispositionHelper
     {
         public static readonly List<CallDispositionItem> Dispositions = new()
         {
-            new CallDispositionItem { Name = "Not in Service",             BackgroundHex = "#FECDD3", ForegroundHex = "#9F1239", BorderHex = "#FDA4AF" },
-            new CallDispositionItem { Name = "Not interested",             BackgroundHex = "#B91C1C", ForegroundHex = "#FFFFFF", BorderHex = "#991B1B" },
-            new CallDispositionItem { Name = "Speak to DM",                 BackgroundHex = "#BBF7D0", ForegroundHex = "#14532D", BorderHex = "#86EFAC" },
-            new CallDispositionItem { Name = "Speak to GK",                 BackgroundHex = "#FDE68A", ForegroundHex = "#78350F", BorderHex = "#FCD34D" },
-            new CallDispositionItem { Name = "Wrong number",               BackgroundHex = "#FECDD3", ForegroundHex = "#9F1239", BorderHex = "#FDA4AF" },
-            new CallDispositionItem { Name = "DNC",                        BackgroundHex = "#991B1B", ForegroundHex = "#FFFFFF", BorderHex = "#7F1D1D" },
-            new CallDispositionItem { Name = "Disconnected",               BackgroundHex = "#FECDD3", ForegroundHex = "#9F1239", BorderHex = "#FDA4AF" },
-            new CallDispositionItem { Name = "Unable to connect/Complete", BackgroundHex = "#78350F", ForegroundHex = "#FFFFFF", BorderHex = "#5C2607" },
-            new CallDispositionItem { Name = "Business sold/closed",       BackgroundHex = "#991B1B", ForegroundHex = "#FFFFFF", BorderHex = "#7F1D1D" },
-            new CallDispositionItem { Name = "Retired",                    BackgroundHex = "#991B1B", ForegroundHex = "#FFFFFF", BorderHex = "#7F1D1D" },
-            new CallDispositionItem { Name = "Language Barrier",           BackgroundHex = "#334155", ForegroundHex = "#FFFFFF", BorderHex = "#1E293B" },
-            new CallDispositionItem { Name = "Appointment Set",            BackgroundHex = "#047857", ForegroundHex = "#FFFFFF", BorderHex = "#065F46" },
-            new CallDispositionItem { Name = "Pending",                    BackgroundHex = "#1D4ED8", ForegroundHex = "#FFFFFF", BorderHex = "#1E40AF" },
-            new CallDispositionItem { Name = "Callback",                   BackgroundHex = "#BAE6FD", ForegroundHex = "#0369A1", BorderHex = "#7DD3FC" },
-            new CallDispositionItem { Name = "Voicemail",                  BackgroundHex = "#6B21A8", ForegroundHex = "#FFFFFF", BorderHex = "#581C87" },
-            new CallDispositionItem { Name = "No Answer",                  BackgroundHex = "#DDD6FE", ForegroundHex = "#581C87", BorderHex = "#C4B5FD" },
-            new CallDispositionItem { Name = "Not Qualified",              BackgroundHex = "#991B1B", ForegroundHex = "#FFFFFF", BorderHex = "#7F1D1D" },
-            new CallDispositionItem { Name = "DEAD",                       BackgroundHex = "#1E293B", ForegroundHex = "#FFFFFF", BorderHex = "#0F172A" }
+            new CallDispositionItem { Name = "Voicemail",                      BackgroundHex = "#6B21A8", ForegroundHex = "#FFFFFF", BorderHex = "#581C87" },
+            new CallDispositionItem { Name = "No Answer",                      BackgroundHex = "#DDD6FE", ForegroundHex = "#581C87", BorderHex = "#C4B5FD" },
+            new CallDispositionItem { Name = "Wrong Number",                   BackgroundHex = "#FECDD3", ForegroundHex = "#9F1239", BorderHex = "#FDA4AF" },
+            new CallDispositionItem { Name = "Spoke with DM",                  BackgroundHex = "#BBF7D0", ForegroundHex = "#14532D", BorderHex = "#86EFAC" },
+            new CallDispositionItem { Name = "Spoke with GK",                  BackgroundHex = "#FDE68A", ForegroundHex = "#78350F", BorderHex = "#FCD34D" },
+            new CallDispositionItem { Name = "Email Request",                  BackgroundHex = "#E0E7FF", ForegroundHex = "#3730A3", BorderHex = "#A5B4FC" },
+            new CallDispositionItem { Name = "Follow Up",                      BackgroundHex = "#DBEAFE", ForegroundHex = "#1E40AF", BorderHex = "#93C5FD" },
+            new CallDispositionItem { Name = "Fax Tone",                       BackgroundHex = "#E2E8F0", ForegroundHex = "#334155", BorderHex = "#CBD5E1" },
+            new CallDispositionItem { Name = "DNC",                            BackgroundHex = "#991B1B", ForegroundHex = "#FFFFFF", BorderHex = "#7F1D1D" },
+            new CallDispositionItem { Name = "Appointment Set",                BackgroundHex = "#047857", ForegroundHex = "#FFFFFF", BorderHex = "#065F46" },
+            new CallDispositionItem { Name = "Not Interested",                 BackgroundHex = "#B91C1C", ForegroundHex = "#FFFFFF", BorderHex = "#991B1B" },
+            new CallDispositionItem { Name = "Callback",                       BackgroundHex = "#BAE6FD", ForegroundHex = "#0369A1", BorderHex = "#7DD3FC" },
+            new CallDispositionItem { Name = "Not Qualified",                  BackgroundHex = "#991B1B", ForegroundHex = "#FFFFFF", BorderHex = "#7F1D1D" },
+            new CallDispositionItem { Name = "Invalid Number",                 BackgroundHex = "#FECDD3", ForegroundHex = "#9F1239", BorderHex = "#FDA4AF" },
+            new CallDispositionItem { Name = "Excluded",                       BackgroundHex = "#475569", ForegroundHex = "#FFFFFF", BorderHex = "#334155" },
+            new CallDispositionItem { Name = "Spanish Speaker",                BackgroundHex = "#334155", ForegroundHex = "#FFFFFF", BorderHex = "#1E293B" },
+            new CallDispositionItem { Name = "Language Barrier",               BackgroundHex = "#334155", ForegroundHex = "#FFFFFF", BorderHex = "#1E293B" },
+            new CallDispositionItem { Name = "Not in Service",                 BackgroundHex = "#FECDD3", ForegroundHex = "#9F1239", BorderHex = "#FDA4AF" },
+            new CallDispositionItem { Name = "Wrong Business",                 BackgroundHex = "#FFE4E6", ForegroundHex = "#9F1239", BorderHex = "#FDA4AF" },
+            new CallDispositionItem { Name = "Business Closed/Sold/Retired",   BackgroundHex = "#991B1B", ForegroundHex = "#FFFFFF", BorderHex = "#7F1D1D" },
+            new CallDispositionItem { Name = "Disconnected Number",            BackgroundHex = "#FECDD3", ForegroundHex = "#9F1239", BorderHex = "#FDA4AF" },
+            new CallDispositionItem { Name = "Unable to Connect/Complete call",BackgroundHex = "#78350F", ForegroundHex = "#FFFFFF", BorderHex = "#5C2607" },
+            new CallDispositionItem { Name = "No business",                    BackgroundHex = "#1E293B", ForegroundHex = "#FFFFFF", BorderHex = "#0F172A" }
         };
 
         private static readonly CallDispositionItem DefaultItem = new()

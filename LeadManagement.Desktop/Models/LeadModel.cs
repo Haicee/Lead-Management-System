@@ -19,7 +19,7 @@ namespace LeadManagement.Desktop.Models
         private int? _assignedAgentId;
         private string _assignedAgent = string.Empty;
         private string _notes = string.Empty;
-        private int _callCount = 1;
+        private int _callCount = 0;
         private string _businessName = string.Empty;
         private string _address = string.Empty;
         private string _city = string.Empty;

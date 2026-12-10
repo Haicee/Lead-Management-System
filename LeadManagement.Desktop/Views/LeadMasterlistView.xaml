@@ -109,11 +109,7 @@
                                    FontWeight="Bold" 
                                    Foreground="{StaticResource TextPrimaryBrush}" 
                                    VerticalAlignment="Center" />
-
-                        <!-- Dynamic Record Counter Badge -->
-                        <Border Background="#E0F2FE" BorderBrush="#BAE6FD" BorderThickness="1" CornerRadius="10" Padding="10,3" Margin="14,0,0,0" VerticalAlignment="Center">
-                            <TextBlock Text="{Binding ShowingCountText}" FontSize="11.5" Foreground="#0284C7" FontWeight="SemiBold" />
-                        </Border>
+ 
                     </StackPanel>
 
                     <TextBlock Text="Central database of all verified business accounts, contacts, and inquiry statuses." 
@@ -1167,7 +1163,7 @@
               Panel.ZIndex="9998">
             <Border Background="White"
                     CornerRadius="14"
-                    Width="520"
+                    Width="670"
                     HorizontalAlignment="Center"
                     VerticalAlignment="Center"
                     Padding="32,28"
@@ -1300,7 +1296,7 @@
               Panel.ZIndex="9998">
             <Border Background="White"
                     CornerRadius="14"
-                    Width="640"
+                    Width="840"
                     HorizontalAlignment="Center"
                     VerticalAlignment="Center"
                     Padding="28,24"

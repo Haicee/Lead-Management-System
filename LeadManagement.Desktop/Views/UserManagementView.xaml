@@ -32,11 +32,7 @@
                                    FontWeight="Bold" 
                                    Foreground="{StaticResource TextPrimaryBrush}" 
                                    VerticalAlignment="Center" />
-
-                        <!-- Dynamic Counter Badge -->
-                        <Border Background="#E0F2FE" BorderBrush="#BAE6FD" BorderThickness="1" CornerRadius="10" Padding="10,3" Margin="14,0,0,0" VerticalAlignment="Center">
-                            <TextBlock Text="{Binding UserCountText}" FontSize="11.5" Foreground="#0284C7" FontWeight="SemiBold" />
-                        </Border>
+ 
                     </StackPanel>
 
                     <TextBlock Text="Create and manage user accounts, assign roles (Administrator or Standard Agent), and review access history." 

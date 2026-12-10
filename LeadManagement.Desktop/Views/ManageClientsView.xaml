@@ -806,14 +806,7 @@
                                    FontSize="24" FontWeight="Bold"
                                    Foreground="{StaticResource TextPrimaryBrush}"
                                    VerticalAlignment="Center"/>
-                        <!-- Client count badge -->
-                        <Border Background="#E0F2FE" BorderBrush="#BAE6FD" BorderThickness="1"
-                                CornerRadius="10" Padding="10,3" Margin="14,0,0,0" VerticalAlignment="Center">
-                            <TextBlock FontSize="11.5" Foreground="#0284C7" FontWeight="SemiBold">
-                                <Run Text="{Binding Clients.Count, Mode=OneWay}"/>
-                                <Run Text=" clients"/>
-                            </TextBlock>
-                        </Border>
+                        
                     </StackPanel>
                     <TextBlock Text="Add clients, upload lead files, manage call compositions, and assign agents."
                                FontSize="13" Foreground="{StaticResource TextSecondaryBrush}" Margin="0,4,0,0"/>
