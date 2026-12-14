@@ -8,6 +8,9 @@
  * Base URL: http://localhost/lms-api/
  */
 
+// ── Application Timezone (Eastern Time) ──
+date_default_timezone_set('America/New_York');
+
 // ── CORS Headers (allow WPF desktop app to connect) ──
 header('Access-Control-Allow-Origin: *');
 header('Access-Control-Allow-Methods: GET, POST, PUT, DELETE, OPTIONS');
@@ -172,6 +175,13 @@ try {
         require_once __DIR__ . '/controllers/LeadController.php';
         $controller = new LeadController();
         $controller->logCallHistory((int)$matches[1], $input);
+    }
+
+    elseif (($path === 'leads/delete' && $method === 'POST') || (preg_match('#^leads/(\d+)/delete$#', $path, $matches) && $method === 'POST') || (preg_match('#^leads/(\d+)$#', $path, $matches) && $method === 'DELETE')) {
+        require_once __DIR__ . '/controllers/LeadController.php';
+        $controller = new LeadController();
+        $leadId = isset($matches[1]) ? (int)$matches[1] : (int)($input['id'] ?? 0);
+        $controller->deleteLead($leadId, $input);
     }
 
     elseif (($path === 'leads/update' && $method === 'POST') || (preg_match('#^leads/(\d+)$#', $path, $matches) && ($method === 'POST' || $method === 'PUT'))) {

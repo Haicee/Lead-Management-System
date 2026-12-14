@@ -429,7 +429,7 @@ namespace LeadManagement.Desktop.ViewModels
                 {
                     BatchName = !string.IsNullOrWhiteSpace(FileName)
                         ? Path.GetFileNameWithoutExtension(FileName)
-                        : $"Batch_{DateTime.Now:yyyyMMdd_HHmmss}";
+                        : $"Batch_{Helpers.EasternTimeHelper.Now:yyyyMMdd_HHmmss}";
                 }
 
                 // Ensure every record carries the current batch name and status

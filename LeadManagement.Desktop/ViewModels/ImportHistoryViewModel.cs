@@ -399,7 +399,7 @@ namespace LeadManagement.Desktop.ViewModels
             var dialog = new SaveFileDialog
             {
                 Title = $"Export Batch '{batch.BatchName}' to Excel",
-                FileName = $"{safeBatchName}_Export_{DateTime.Now:yyyyMMdd_HHmmss}.xlsx",
+                FileName = $"{safeBatchName}_Export_{Helpers.EasternTimeHelper.Now:yyyyMMdd_HHmmss}.xlsx",
                 Filter = "Excel Workbook (*.xlsx)|*.xlsx"
             };
 

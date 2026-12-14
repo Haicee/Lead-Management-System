@@ -822,10 +822,19 @@
                                 <TextBlock Text="Edit any lead details below or review call &amp; multi-client assignment history."
                                            FontSize="12" Foreground="{StaticResource TextSecondaryBrush}" Margin="0,3,0,0" />
                             </StackPanel>
-                            <Button Grid.Column="1" Command="{Binding CloseLeadProfileCommand}"
-                                    Background="Transparent" BorderThickness="0" Cursor="Hand" Padding="6" VerticalAlignment="Top">
-                                <TextBlock Text="✕" FontSize="15" Foreground="#64748B" />
-                            </Button>
+                            <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Top">
+                                <Button Command="{Binding OpenDeleteProfileLeadWarningCommand}"
+                                        Visibility="{Binding IsAdminUser, Converter={StaticResource BooleanToVisibilityConverter}}"
+                                        Style="{StaticResource DangerButtonStyle}"
+                                        Padding="8,5" Margin="0,0,8,0"
+                                        ToolTip="Permanently delete this lead (Admin only)">
+                                    <TextBlock Text="🗑" FontSize="14"/>
+                                </Button>
+                                <Button Command="{Binding CloseLeadProfileCommand}"
+                                        Background="Transparent" BorderThickness="0" Cursor="Hand" Padding="6">
+                                    <TextBlock Text="✕" FontSize="15" Foreground="#64748B" />
+                                </Button>
+                            </StackPanel>
                         </Grid>
                     </Border>
 
@@ -1414,6 +1423,97 @@
                             HorizontalAlignment="Right"
                             Padding="18,8"
                             Margin="0,12,0,0" />
+                </StackPanel>
+            </Border>
+        </Grid>
+
+        <!-- ======================================================== -->
+        <!-- MODAL OVERLAY: Delete Lead Warning Confirmation          -->
+        <!-- ======================================================== -->
+        <Grid Grid.Row="0"
+              Grid.Column="0"
+              Grid.RowSpan="3"
+              Grid.ColumnSpan="3"
+              Background="#990F172A"
+              Margin="-24,-20,-24,-20"
+              HorizontalAlignment="Stretch"
+              VerticalAlignment="Stretch"
+              Visibility="{Binding IsDeleteLeadWarningOpen, Converter={StaticResource BooleanToVisibilityConverter}}"
+              Panel.ZIndex="9999">
+            <Border Background="White"
+                    CornerRadius="14"
+                    Width="460"
+                    HorizontalAlignment="Center"
+                    VerticalAlignment="Center"
+                    Padding="28,24"
+                    BorderBrush="#FECACA"
+                    BorderThickness="1">
+                <Border.Effect>
+                    <DropShadowEffect BlurRadius="36" ShadowDepth="6" Opacity="0.25" Color="#000000" />
+                </Border.Effect>
+                <StackPanel>
+                    <StackPanel Orientation="Horizontal" Margin="0,0,0,12">
+                        <Border Background="#FEE2E2" CornerRadius="8" Padding="10,8" Margin="0,0,12,0" VerticalAlignment="Center">
+                            <TextBlock Text="⚠" FontSize="18" Foreground="#DC2626" FontWeight="Bold"/>
+                        </Border>
+                        <StackPanel VerticalAlignment="Center">
+                            <TextBlock Text="Delete Lead Permanently" FontSize="17" FontWeight="Bold" Foreground="#991B1B"/>
+                            <TextBlock Text="This action cannot be undone." FontSize="12" Foreground="#B91C1C"/>
+                        </StackPanel>
+                    </StackPanel>
+
+                    <Border Background="#FEF2F2" BorderBrush="#FECACA" BorderThickness="1"
+                            CornerRadius="8" Padding="12,8" Margin="0,0,0,12"
+                            Visibility="{Binding HasDeleteLeadError, Converter={StaticResource BooleanToVisibilityConverter}}">
+                        <TextBlock Text="{Binding DeleteLeadErrorMessage}" Foreground="#DC2626" FontSize="12" TextWrapping="Wrap"/>
+                    </Border>
+
+                    <TextBlock Text="{Binding DeleteLeadWarningMessage}"
+                               FontSize="13"
+                               Foreground="{StaticResource TextPrimaryBrush}"
+                               TextWrapping="Wrap"
+                               Margin="0,0,0,22"/>
+
+                    <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="12"/>
+                            <ColumnDefinition Width="*"/>
+                        </Grid.ColumnDefinitions>
+                        <Button Grid.Column="0"
+                                Content="Cancel"
+                                Command="{Binding CancelDeleteLeadWarningCommand}"
+                                Style="{StaticResource SecondaryButtonStyle}"
+                                Padding="14,9"/>
+                        <Button Grid.Column="2"
+                                Command="{Binding ConfirmDeleteLeadWarningCommand}"
+                                Background="#DC2626"
+                                BorderBrush="#B91C1C"
+                                Foreground="White"
+                                FontWeight="SemiBold"
+                                Cursor="Hand"
+                                Padding="14,9">
+                            <Button.Template>
+                                <ControlTemplate TargetType="Button">
+                                    <Border Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="1" CornerRadius="6" Padding="{TemplateBinding Padding}">
+                                        <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                                    </Border>
+                                </ControlTemplate>
+                            </Button.Template>
+                            <TextBlock>
+                                <TextBlock.Style>
+                                    <Style TargetType="TextBlock">
+                                        <Setter Property="Text" Value="🗑 Yes, Delete Lead"/>
+                                        <Style.Triggers>
+                                            <DataTrigger Binding="{Binding IsDeletingLead}" Value="True">
+                                                <Setter Property="Text" Value="Deleting…"/>
+                                            </DataTrigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </TextBlock.Style>
+                            </TextBlock>
+                        </Button>
+                    </Grid>
                 </StackPanel>
             </Border>
         </Grid>

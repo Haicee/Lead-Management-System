@@ -91,7 +91,8 @@ class ActivityLogger
         try {
             $db = Database::getConnection();
             $stmt = $db->prepare("
-                SELECT `id`, `admin_id`, `admin_name`, `action_type`, `title`, `description`, `item_count`, `created_at`
+                SELECT `id`, `admin_id`, `admin_name`, `action_type`, `title`, `description`, `item_count`, `created_at`,
+                       DATEDIFF(CURDATE(), DATE(`created_at`)) AS `days_ago`
                 FROM `admin_activities`
                 ORDER BY `id` DESC
                 LIMIT ?
@@ -102,6 +103,7 @@ class ActivityLogger
 
             $results = [];
             foreach ($rows as $row) {
+                $daysAgo = isset($row['days_ago']) ? (int) $row['days_ago'] : 0;
                 $results[] = [
                     'id'          => (int) $row['id'],
                     'admin_id'    => $row['admin_id'] ? (int) $row['admin_id'] : null,
@@ -112,7 +114,7 @@ class ActivityLogger
                     'item_count'  => $row['item_count'] !== null ? (int) $row['item_count'] : null,
                     'created_at'  => $row['created_at'],
                     'date_formatted' => date('M d, Y • h:i A', strtotime($row['created_at'])),
-                    'time_ago'    => self::timeAgo($row['created_at'])
+                    'time_ago'    => self::formatDaysAgo($daysAgo)
                 ];
             }
 
@@ -121,6 +123,20 @@ class ActivityLogger
             error_log('ActivityLogger getLatest error: ' . $e->getMessage());
             return [];
         }
+    }
+
+    /**
+     * Formats calendar day difference into Today, Yesterday, 2 days ago, etc.
+     */
+    public static function formatDaysAgo(int $daysAgo): string
+    {
+        if ($daysAgo <= 0) {
+            return 'Today';
+        }
+        if ($daysAgo === 1) {
+            return 'Yesterday';
+        }
+        return $daysAgo . ' days ago';
     }
 
     /**

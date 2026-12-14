@@ -53,6 +53,9 @@ namespace LeadManagement.Desktop.ViewModels
             OpenLeadProfileCommand = new RelayCommand<LeadModel>(async l => await ExecuteOpenLeadProfileAsync(l));
             CloseLeadProfileCommand = new RelayCommand(() => IsLeadProfileModalOpen = false);
             UpdateLeadProfileCommand = new RelayCommand(async () => await ExecuteUpdateLeadProfileAsync(), () => HasProfileChanges && !IsSavingProfile);
+            OpenDeleteProfileLeadWarningCommand = new RelayCommand(ExecuteOpenDeleteProfileLeadWarning, () => ProfileLead != null && IsAdminUser);
+            CancelDeleteLeadWarningCommand = new RelayCommand(() => IsDeleteLeadWarningOpen = false);
+            ConfirmDeleteLeadWarningCommand = new RelayCommand(async () => await ExecuteConfirmDeleteLeadWarningAsync(), () => !IsDeletingLead);
             OpenAssignClientModalCommand = new RelayCommand(ExecuteOpenAssignClientModal);
             CloseAssignClientModalCommand = new RelayCommand(() => IsAssignClientModalOpen = false);
             ConfirmAssignClientCommand = new RelayCommand(async () => await ExecuteConfirmAssignClientAsync(), () => !IsAssigning && SelectedTargetClient != null);
@@ -300,6 +303,51 @@ namespace LeadManagement.Desktop.ViewModels
         public ICommand OpenLeadProfileCommand { get; }
         public ICommand CloseLeadProfileCommand { get; }
         public ICommand UpdateLeadProfileCommand { get; }
+        public ICommand OpenDeleteProfileLeadWarningCommand { get; }
+        public ICommand CancelDeleteLeadWarningCommand { get; }
+        public ICommand ConfirmDeleteLeadWarningCommand { get; }
+
+        public bool IsAdminUser =>
+            string.Equals(ApiService.Instance.CurrentUser?.Role, "admin", StringComparison.OrdinalIgnoreCase);
+
+        private bool _isDeleteLeadWarningOpen;
+        private bool _isDeletingLead;
+        private string _deleteLeadWarningMessage = string.Empty;
+        private string _deleteLeadErrorMessage = string.Empty;
+
+        public bool IsDeleteLeadWarningOpen
+        {
+            get => _isDeleteLeadWarningOpen;
+            set => SetProperty(ref _isDeleteLeadWarningOpen, value);
+        }
+
+        public bool IsDeletingLead
+        {
+            get => _isDeletingLead;
+            set
+            {
+                if (SetProperty(ref _isDeletingLead, value))
+                    CommandManager.InvalidateRequerySuggested();
+            }
+        }
+
+        public string DeleteLeadWarningMessage
+        {
+            get => _deleteLeadWarningMessage;
+            set => SetProperty(ref _deleteLeadWarningMessage, value);
+        }
+
+        public string DeleteLeadErrorMessage
+        {
+            get => _deleteLeadErrorMessage;
+            set
+            {
+                if (SetProperty(ref _deleteLeadErrorMessage, value))
+                    OnPropertyChanged(nameof(HasDeleteLeadError));
+            }
+        }
+
+        public bool HasDeleteLeadError => !string.IsNullOrEmpty(DeleteLeadErrorMessage);
         public ICommand OpenAssignClientModalCommand { get; }
         public ICommand CloseAssignClientModalCommand { get; }
         public ICommand ConfirmAssignClientCommand { get; }
@@ -807,7 +855,7 @@ namespace LeadManagement.Desktop.ViewModels
         {
             if (lead == null) return;
             lead.CallCount++;
-            lead.CallDate = DateTime.Now.ToString("MM/dd/yy", System.Globalization.CultureInfo.InvariantCulture);
+            lead.CallDate = Helpers.EasternTimeHelper.Now.ToString("MM/dd/yy", System.Globalization.CultureInfo.InvariantCulture);
             SyncLeadField(lead, "call_count");
             SyncLeadField(lead, "call_date");
             ZoomPhoneService.Dial(lead.CellNumber);
@@ -1053,6 +1101,8 @@ namespace LeadManagement.Desktop.ViewModels
             ProfileNaicsDescription = _origNaicsDescription;
 
             OnPropertyChanged(nameof(HasProfileChanges));
+            OnPropertyChanged(nameof(IsAdminUser));
+            CommandManager.InvalidateRequerySuggested();
             ProfileAssignedClients = new ObservableCollection<LeadAssignedClientInfo>();
             ProfileCallHistory = new ObservableCollection<LeadCallHistoryEntry>();
             IsLeadProfileModalOpen = true;
@@ -1184,6 +1234,53 @@ namespace LeadManagement.Desktop.ViewModels
             finally
             {
                 IsSavingProfile = false;
+            }
+        }
+
+        private void ExecuteOpenDeleteProfileLeadWarning()
+        {
+            if (ProfileLead == null || !IsAdminUser) return;
+
+            var name = !string.IsNullOrWhiteSpace(ProfileBusinessName)
+                ? ProfileBusinessName
+                : (!string.IsNullOrWhiteSpace(ProfileContactName) ? ProfileContactName : $"Lead #{ProfileLead.Id}");
+
+            DeleteLeadErrorMessage = string.Empty;
+            DeleteLeadWarningMessage = $"Are you sure you want to permanently delete \"{name}\"?\n\nThis will remove the lead from the Lead Masterlist and all assigned client lists.";
+            IsDeleteLeadWarningOpen = true;
+        }
+
+        private async Task ExecuteConfirmDeleteLeadWarningAsync()
+        {
+            if (ProfileLead == null) return;
+
+            IsDeletingLead = true;
+            DeleteLeadErrorMessage = string.Empty;
+            try
+            {
+                var leadId = ProfileLead.Id;
+                var displayName = !string.IsNullOrWhiteSpace(ProfileBusinessName) ? ProfileBusinessName : $"Lead #{leadId}";
+                var (ok, msg) = await ApiService.Instance.DeleteLeadAsync(leadId);
+                if (ok)
+                {
+                    IsDeleteLeadWarningOpen = false;
+                    IsLeadProfileModalOpen = false;
+                    ProfileLead = null;
+                    ShowBanner($" Permanently deleted '{displayName}' from Masterlist and assigned clients.");
+                    await FetchLeadsPageAsync();
+                }
+                else
+                {
+                    DeleteLeadErrorMessage = msg;
+                }
+            }
+            catch (Exception ex)
+            {
+                DeleteLeadErrorMessage = ex.Message;
+            }
+            finally
+            {
+                IsDeletingLead = false;
             }
         }
 
@@ -1487,7 +1584,7 @@ namespace LeadManagement.Desktop.ViewModels
             var dialog = new SaveFileDialog
             {
                 Title = $"Export {sheetTitle} to Excel",
-                FileName = $"{filePrefix}_{DateTime.Now:yyyyMMdd_HHmmss}.xlsx",
+                FileName = $"{filePrefix}_{Helpers.EasternTimeHelper.Now:yyyyMMdd_HHmmss}.xlsx",
                 Filter = "Excel Workbook (*.xlsx)|*.xlsx"
             };
 

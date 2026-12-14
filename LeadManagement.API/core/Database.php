@@ -27,6 +27,12 @@ class Database
             );
 
             self::$instance = new PDO($dsn, $config['username'], $config['password'], $config['options']);
+
+            // Align MySQL session timezone with Eastern Time (handles EST/EDT automatically)
+            date_default_timezone_set('America/New_York');
+            $dt = new DateTime('now', new DateTimeZone('America/New_York'));
+            $offset = $dt->format('P'); // e.g. -05:00 or -04:00
+            self::$instance->exec("SET time_zone = '{$offset}'");
         }
 
         return self::$instance;

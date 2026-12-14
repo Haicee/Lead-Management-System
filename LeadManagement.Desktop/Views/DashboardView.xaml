@@ -253,7 +253,7 @@
                                                 </StackPanel>
                                             </StackPanel>
 
-                                            <!-- Time Ago & Count Pill -->
+                                            <!-- Time Ago -->
                                             <StackPanel Grid.Column="2"
                                                         VerticalAlignment="Center"
                                                         HorizontalAlignment="Right"
@@ -263,28 +263,6 @@
                                                            FontWeight="SemiBold"
                                                            Foreground="{StaticResource TextSecondaryBrush}"
                                                            HorizontalAlignment="Right" />
-
-                                                <!-- Record Count Pill -->
-                                                <Border Background="#EFF6FF"
-                                                        CornerRadius="4"
-                                                        Padding="6,2"
-                                                        Margin="0,4,0,0"
-                                                        HorizontalAlignment="Right">
-                                                    <Border.Style>
-                                                        <Style TargetType="Border">
-                                                            <Setter Property="Visibility" Value="Visible" />
-                                                            <Style.Triggers>
-                                                                <DataTrigger Binding="{Binding HasCount}" Value="False">
-                                                                    <Setter Property="Visibility" Value="Collapsed" />
-                                                                </DataTrigger>
-                                                            </Style.Triggers>
-                                                        </Style>
-                                                    </Border.Style>
-                                                    <TextBlock Text="{Binding FormattedCount}"
-                                                               FontSize="10"
-                                                               FontWeight="Bold"
-                                                               Foreground="{StaticResource PrimaryBrush}" />
-                                                </Border>
                                             </StackPanel>
                                         </Grid>
                                     </Border>

@@ -81,6 +81,8 @@ namespace LeadManagement.Desktop.ViewModels
             OpenLeadProfileCommand    = new RelayCommand<LeadModel>(async l => await ExecuteOpenLeadProfileAsync(l));
             CloseLeadProfileCommand   = new RelayCommand(() => IsLeadProfileModalOpen = false);
             UpdateLeadProfileCommand  = new RelayCommand(async () => await ExecuteUpdateLeadProfileAsync(), () => HasProfileChanges && !IsSavingProfile);
+            CancelDeleteLeadWarningCommand = new RelayCommand(ExecuteCancelDeleteLeadWarning);
+            ConfirmDeleteLeadWarningCommand = new RelayCommand(async () => await ExecuteConfirmDeleteLeadWarningAsync(), () => !IsDeletingLead);
             CallProfileLeadCommand    = new RelayCommand(async () => await ExecuteCallProfileLeadAsync());
             PreviousProfileLeadCommand = new RelayCommand(async () => await ExecuteNavigateProfileLeadAsync(-1), () => HasPreviousProfileLead);
             NextProfileLeadCommand     = new RelayCommand(async () => await ExecuteNavigateProfileLeadAsync(1), () => HasNextProfileLead);
@@ -297,6 +299,65 @@ namespace LeadManagement.Desktop.ViewModels
         public ICommand OpenLeadProfileCommand { get; }
         public ICommand CloseLeadProfileCommand { get; }
         public ICommand UpdateLeadProfileCommand { get; }
+        public ICommand CancelDeleteLeadWarningCommand { get; }
+        public ICommand ConfirmDeleteLeadWarningCommand { get; }
+
+        private static readonly HashSet<string> AutoDeleteDispositions = new(StringComparer.OrdinalIgnoreCase)
+        {
+            "DNC",
+            "No Answer",
+            "Fax Tone"
+        };
+
+        private readonly Dictionary<int, string> _lastSyncedDispositions = new();
+        private LeadModel? _pendingDeleteLead;
+        private string _pendingDeleteReason = string.Empty;
+        private bool _pendingDeleteFromProfileModal;
+        private bool _isDeleteLeadWarningOpen;
+        private bool _isDeletingLead;
+        private string _deleteLeadWarningTitle = "Delete Lead Permanently";
+        private string _deleteLeadWarningMessage = string.Empty;
+        private string _deleteLeadErrorMessage = string.Empty;
+
+        public bool IsDeleteLeadWarningOpen
+        {
+            get => _isDeleteLeadWarningOpen;
+            set => SetProperty(ref _isDeleteLeadWarningOpen, value);
+        }
+
+        public bool IsDeletingLead
+        {
+            get => _isDeletingLead;
+            set
+            {
+                if (SetProperty(ref _isDeletingLead, value))
+                    CommandManager.InvalidateRequerySuggested();
+            }
+        }
+
+        public string DeleteLeadWarningTitle
+        {
+            get => _deleteLeadWarningTitle;
+            set => SetProperty(ref _deleteLeadWarningTitle, value);
+        }
+
+        public string DeleteLeadWarningMessage
+        {
+            get => _deleteLeadWarningMessage;
+            set => SetProperty(ref _deleteLeadWarningMessage, value);
+        }
+
+        public string DeleteLeadErrorMessage
+        {
+            get => _deleteLeadErrorMessage;
+            set
+            {
+                if (SetProperty(ref _deleteLeadErrorMessage, value))
+                    OnPropertyChanged(nameof(HasDeleteLeadError));
+            }
+        }
+
+        public bool HasDeleteLeadError => !string.IsNullOrEmpty(DeleteLeadErrorMessage);
         public ICommand CallProfileLeadCommand { get; }
         public ICommand PreviousProfileLeadCommand { get; }
         public ICommand NextProfileLeadCommand { get; }
@@ -455,8 +516,10 @@ namespace LeadManagement.Desktop.ViewModels
                         client.AssignedAgentNames = agentNames;
                     }
 
+                    _lastSyncedDispositions.Clear();
                     foreach (var lead in _allPreviewLeads)
                     {
+                        _lastSyncedDispositions[lead.Id] = lead.CallDisposition ?? string.Empty;
                         lead.AvailableAgentOptions = agentNames;
                         lead.OnFieldChanged = (l, field) => SyncLeadField(l, field);
                     }
@@ -546,8 +609,10 @@ namespace LeadManagement.Desktop.ViewModels
 
                     client.AssignedAgentNames = agentNames;
 
+                    _lastSyncedDispositions.Clear();
                     foreach (var lead in _allPreviewLeads)
                     {
+                        _lastSyncedDispositions[lead.Id] = lead.CallDisposition ?? string.Empty;
                         lead.AvailableAgentOptions = agentNames;
                         lead.OnFieldChanged = (l, field) => SyncLeadField(l, field);
                     }
@@ -611,7 +676,7 @@ namespace LeadManagement.Desktop.ViewModels
         private string? ApplyCallMetadata(LeadModel lead)
         {
             lead.CallCount++;
-            lead.CallDate = DateTime.Now.ToString("MM/dd/yy", System.Globalization.CultureInfo.InvariantCulture);
+            lead.CallDate = Helpers.EasternTimeHelper.Now.ToString("MM/dd/yy", System.Globalization.CultureInfo.InvariantCulture);
             SyncLeadField(lead, "call_count");
             SyncLeadField(lead, "call_date");
 
@@ -684,6 +749,17 @@ namespace LeadManagement.Desktop.ViewModels
         private void SyncLeadField(LeadModel lead, string fieldName)
         {
             if (lead == null || lead.Id <= 0) return;
+
+            if (fieldName == "call_disposition")
+            {
+                var disp = lead.CallDisposition?.Trim() ?? string.Empty;
+                if (AutoDeleteDispositions.Contains(disp))
+                {
+                    System.Windows.Application.Current.Dispatcher.Invoke(() => PromptDeleteLeadForDisposition(lead, disp, fromProfileModal: false));
+                    return;
+                }
+                _lastSyncedDispositions[lead.Id] = disp;
+            }
 
             _ = Task.Run(async () =>
             {
@@ -1179,6 +1255,14 @@ namespace LeadManagement.Desktop.ViewModels
         {
             if (ProfileLead == null || !HasProfileChanges) return;
 
+            var trimmedDisp = ProfileCallDisposition?.Trim() ?? string.Empty;
+            if (!string.Equals(trimmedDisp, _origCallDisposition?.Trim(), StringComparison.OrdinalIgnoreCase) &&
+                AutoDeleteDispositions.Contains(trimmedDisp))
+            {
+                PromptDeleteLeadForDisposition(ProfileLead, trimmedDisp, fromProfileModal: true);
+                return;
+            }
+
             IsSavingProfile = true;
             try
             {
@@ -1307,6 +1391,90 @@ namespace LeadManagement.Desktop.ViewModels
             finally
             {
                 IsSavingProfile = false;
+            }
+        }
+
+        private void PromptDeleteLeadForDisposition(LeadModel lead, string disposition, bool fromProfileModal)
+        {
+            _pendingDeleteLead = lead;
+            _pendingDeleteReason = disposition;
+            _pendingDeleteFromProfileModal = fromProfileModal;
+
+            var name = !string.IsNullOrWhiteSpace(lead.BusinessName)
+                ? lead.BusinessName
+                : (!string.IsNullOrWhiteSpace(lead.ContactName) ? lead.ContactName : $"Lead #{lead.Id}");
+
+            DeleteLeadErrorMessage = string.Empty;
+            DeleteLeadWarningTitle = $"Delete Lead ({disposition})";
+            DeleteLeadWarningMessage = $"Setting Call Disposition to \"{disposition}\" will permanently delete \"{name}\" from both the client's assigned leads and the Masterlist database.\n\nDo you want to proceed?";
+            IsDeleteLeadWarningOpen = true;
+        }
+
+        private void ExecuteCancelDeleteLeadWarning()
+        {
+            IsDeleteLeadWarningOpen = false;
+            if (!_pendingDeleteFromProfileModal && _pendingDeleteLead != null)
+            {
+                var prevDisp = _lastSyncedDispositions.TryGetValue(_pendingDeleteLead.Id, out var prev) ? prev : string.Empty;
+                var prevCb = _pendingDeleteLead.OnFieldChanged;
+                _pendingDeleteLead.OnFieldChanged = null;
+                try
+                {
+                    _pendingDeleteLead.CallDisposition = prevDisp;
+                }
+                finally
+                {
+                    _pendingDeleteLead.OnFieldChanged = prevCb;
+                }
+            }
+            _pendingDeleteLead = null;
+            _pendingDeleteReason = string.Empty;
+        }
+
+        private async Task ExecuteConfirmDeleteLeadWarningAsync()
+        {
+            if (_pendingDeleteLead == null) return;
+
+            IsDeletingLead = true;
+            DeleteLeadErrorMessage = string.Empty;
+            try
+            {
+                var lead = _pendingDeleteLead;
+                var reason = _pendingDeleteReason;
+                var displayName = !string.IsNullOrWhiteSpace(lead.BusinessName)
+                    ? lead.BusinessName
+                    : (!string.IsNullOrWhiteSpace(lead.ContactName) ? lead.ContactName : $"Lead #{lead.Id}");
+
+                var (ok, msg) = await ApiService.Instance.DeleteLeadAsync(lead.Id, reason);
+                if (ok)
+                {
+                    IsDeleteLeadWarningOpen = false;
+                    if (IsLeadProfileModalOpen && ProfileLead?.Id == lead.Id)
+                    {
+                        IsLeadProfileModalOpen = false;
+                        ProfileLead = null;
+                    }
+
+                    _allPreviewLeads.Remove(lead);
+                    FilteredPreviewLeads.Remove(lead);
+                    _lastSyncedDispositions.Remove(lead.Id);
+                    _pendingDeleteLead = null;
+                    _pendingDeleteReason = string.Empty;
+
+                    ShowBanner($"✓ Deleted '{displayName}' ({reason}) from client list and Masterlist.", isError: false);
+                }
+                else
+                {
+                    DeleteLeadErrorMessage = msg;
+                }
+            }
+            catch (Exception ex)
+            {
+                DeleteLeadErrorMessage = ex.Message;
+            }
+            finally
+            {
+                IsDeletingLead = false;
             }
         }
 

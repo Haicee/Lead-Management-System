@@ -797,6 +797,108 @@ class LeadController
     }
 
     /**
+     * DELETE /leads/{id} or POST /leads/{id}/delete or POST /leads/delete
+     *
+     * Permanently deletes a single lead from the masterlist (`leads`) and all client assignments (`lead_client_assignments`),
+     * drafts (`lead_draft_leads`), call history (`lead_call_history`), and legacy `client_leads` if present.
+     * Logs the deletion with the actor's name in `admin_activities`.
+     */
+    public function deleteLead(int $leadId, array $input = []): void
+    {
+        if ($leadId <= 0) {
+            $leadId = (int)($input['id'] ?? 0);
+        }
+        if ($leadId <= 0) {
+            Response::error('Invalid lead ID.', 422);
+        }
+
+        $actorId = !empty($input['deleted_by_id']) ? (int)$input['deleted_by_id'] : null;
+        $actorName = trim((string)($input['deleted_by_name'] ?? ''));
+        $reason = trim((string)($input['reason'] ?? ''));
+
+        if ($actorName === '' && $actorId !== null && $actorId > 0) {
+            $stmtUser = $this->db->prepare("SELECT `full_name`, `username` FROM `users` WHERE `id` = ?");
+            $stmtUser->execute([$actorId]);
+            $uRow = $stmtUser->fetch();
+            if ($uRow) {
+                $actorName = !empty($uRow['full_name']) ? $uRow['full_name'] : $uRow['username'];
+            }
+        }
+        if ($actorName === '') {
+            $actorName = 'System Administrator';
+        }
+
+        $stmt = $this->db->prepare("SELECT id, business_name, contact_name, cell_number FROM `leads` WHERE id = ?");
+        $stmt->execute([$leadId]);
+        $lead = $stmt->fetch();
+        $isLegacyClientLead = false;
+
+        if (!$lead) {
+            $stmtCl = $this->db->prepare("SELECT id, business_name, contact_name, cell_number FROM `client_leads` WHERE id = ?");
+            $stmtCl->execute([$leadId]);
+            $lead = $stmtCl->fetch();
+            if (!$lead) {
+                Response::notFound('Lead not found.');
+            }
+            $isLegacyClientLead = true;
+        }
+
+        $businessName = trim((string)($lead['business_name'] ?? ''));
+        if ($businessName === '') {
+            $businessName = trim((string)($lead['contact_name'] ?? ''));
+        }
+        if ($businessName === '') {
+            $businessName = trim((string)($lead['cell_number'] ?? "Lead #{$leadId}"));
+        }
+
+        $this->db->beginTransaction();
+        try {
+            if (!$isLegacyClientLead) {
+                $this->db->prepare("DELETE FROM `lead_client_assignments` WHERE `lead_id` = ?")->execute([$leadId]);
+                try {
+                    $this->db->prepare("DELETE FROM `lead_draft_leads` WHERE `lead_id` = ?")->execute([$leadId]);
+                } catch (Exception $e) {
+                    // Ignore if lead_draft_leads does not exist yet
+                }
+                try {
+                    $this->db->prepare("DELETE FROM `lead_call_history` WHERE `lead_id` = ?")->execute([$leadId]);
+                } catch (Exception $e) {
+                    // Ignore if lead_call_history does not exist
+                }
+                $this->db->prepare("DELETE FROM `leads` WHERE `id` = ?")->execute([$leadId]);
+            } else {
+                $this->db->prepare("DELETE FROM `client_leads` WHERE `id` = ?")->execute([$leadId]);
+            }
+
+            $this->db->commit();
+
+            $desc = $reason !== ''
+                ? "{$actorName} deleted lead '{$businessName}' (Call Disposition: {$reason}) from Masterlist & assigned clients"
+                : "{$actorName} deleted lead '{$businessName}' from Masterlist & assigned clients";
+
+            ActivityLogger::log(
+                'DELETE_LEADS',
+                'Deleted Lead',
+                $desc,
+                1,
+                $actorId,
+                $actorName
+            );
+
+            Response::success([
+                'id'            => $leadId,
+                'business_name' => $businessName,
+                'deleted_by'    => $actorName
+            ], "Lead '{$businessName}' was permanently deleted.");
+        } catch (Exception $e) {
+            if ($this->db->inTransaction()) {
+                $this->db->rollBack();
+            }
+            Response::serverError('Failed to delete lead: ' . $e->getMessage());
+        }
+    }
+
+    /**
      * POST /leads/assign-client or POST /leads/assign
      * 
      * Centralized masterlist assignment: Assigns filtered or specified leads to a chosen client.
@@ -901,76 +1003,26 @@ class LeadController
 
         // Case 2: Assign all matching current query filters
         $filters = $input['filters'] ?? $input;
-        $batchId = !empty($filters['batch_id']) ? (int) $filters['batch_id'] : null;
-        $cities = $this->normalizeArray($filters['cities'] ?? $filters['city'] ?? []);
-        $counties = $this->normalizeArray($filters['counties'] ?? $filters['county'] ?? []);
-        $states = $this->normalizeArray($filters['states'] ?? $filters['state'] ?? []);
-        $statuses = $this->normalizeArray($filters['statuses'] ?? $filters['status'] ?? []);
-        $sicCodes = $this->normalizeArray($filters['sic_codes'] ?? $filters['sic_code'] ?? []);
-        $sicDescs = $this->normalizeArray($filters['sic_descriptions'] ?? $filters['sic_description'] ?? $filters['industries'] ?? []);
-        $annualSales = $this->normalizeArray($filters['annual_sales'] ?? []);
-        $naicsCodes = $this->normalizeArray($filters['naics_codes'] ?? $filters['naics_code'] ?? []);
-        $naicsDescs = $this->normalizeArray($filters['naics_descriptions'] ?? $filters['naics_description'] ?? []);
-        $search = trim($filters['search'] ?? '');
-
-        $conditions = [];
-        $params = [];
-
-        if (!empty($batchId)) {
-            $conditions[] = "`batch_id` = ?";
-            $params[] = $batchId;
-        }
-
-        $addInCondition = function(string $col, array $values) use (&$conditions, &$params) {
-            $filtered = array_values(array_filter($values, function($v) {
-                return $v !== null && $v !== '' && !str_starts_with($v, 'All ');
-            }));
-            if (!empty($filtered)) {
-                $placeholders = implode(',', array_fill(0, count($filtered), '?'));
-                $conditions[] = "`{$col}` IN ({$placeholders})";
-                foreach ($filtered as $val) {
-                    $params[] = $val;
-                }
-            }
-        };
-
-        $addInCondition('status', $statuses);
-        $addInCondition('city', $cities);
-        $addInCondition('county', $counties);
-        $addInCondition('state', $states);
-        $addInCondition('sic_code', $sicCodes);
-        $addInCondition('sic_description', $sicDescs);
-        $addInCondition('annual_sales', $annualSales);
-        $addInCondition('naics_code', $naicsCodes);
-        $addInCondition('naics_description', $naicsDescs);
-
-        if (!empty($search)) {
-            $term = '%' . $search . '%';
-            $conditions[] = "(`business_name` LIKE ? OR `contact_name` LIKE ? OR `cell_number` LIKE ? OR `city` LIKE ? OR `county` LIKE ? OR `address` LIKE ? OR `zip_code` LIKE ? OR `sic_code` LIKE ? OR `sic_description` LIKE ? OR `naics_code` LIKE ? OR `naics_description` LIKE ? OR `title` LIKE ?)";
-            for ($k = 0; $k < 12; $k++) {
-                $params[] = $term;
-            }
-        }
-
-        $whereClause = !empty($conditions) ? 'WHERE ' . implode(' AND ', $conditions) : '';
+        [$whereClause, $params] = $this->buildLeadFilterWhere($filters);
 
         [$listId, $listName] = $createClientList($clientId);
 
+        // Update primary client fields on leads FIRST (so lead_client_assignments filters remain intact for the INSERT)
+        $sql = "UPDATE `leads` l SET l.`client_id` = ?, l.`client_list_id` = ? {$whereClause}";
+        $stmt = $this->db->prepare($sql);
+        $stmt->execute(array_merge([$clientId, $listId], $params));
+
         // Insert into multi-client junction table for all matching leads
         $insSql = "INSERT INTO `lead_client_assignments` (`lead_id`, `client_id`, `client_list_id`)
-                   SELECT `id`, ?, ? FROM `leads` {$whereClause}
+                   SELECT l.`id`, ?, ? FROM `leads` l {$whereClause}
                    ON DUPLICATE KEY UPDATE `client_list_id` = VALUES(`client_list_id`)";
         $insStmt = $this->db->prepare($insSql);
         $insStmt->execute(array_merge([$clientId, $listId], $params));
-
-        $sql = "UPDATE `leads` SET `client_id` = ?, `client_list_id` = ? {$whereClause}";
-        $stmt = $this->db->prepare($sql);
-        $stmt->execute(array_merge([$clientId, $listId], $params));
         $affected = max($stmt->rowCount(), $insStmt->rowCount());
 
         if ($affected === 0) {
             // Check if leads actually matched (e.g. if already assigned to same client)
-            $chkStmt = $this->db->prepare("SELECT COUNT(*) FROM `leads` {$whereClause}");
+            $chkStmt = $this->db->prepare("SELECT COUNT(*) FROM `leads` l {$whereClause}");
             $chkStmt->execute($params);
             $matchedCount = (int)$chkStmt->fetchColumn();
             if ($matchedCount === 0) {

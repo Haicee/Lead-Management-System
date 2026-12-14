@@ -1030,7 +1030,7 @@ namespace LeadManagement.Desktop.ViewModels
                     client.ScriptSize = fileSize;
                     client.ScriptType = ext;
                     client.ScriptContent = scriptContent;
-                    client.ScriptUpdatedAt = DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss");
+                    client.ScriptUpdatedAt = Helpers.EasternTimeHelper.Now.ToString("yyyy-MM-dd HH:mm:ss");
                     client.HasScript = true;
 
                     ShowBanner($"✓ Calling script '{fileName}' uploaded successfully for client {client.FullName}.", isError: false);
@@ -1399,7 +1399,7 @@ namespace LeadManagement.Desktop.ViewModels
 
             var saveDlg = new SaveFileDialog
             {
-                FileName = $"{client.FullName}_Leads_{DateTime.Now:yyyyMMdd_HHmmss}.xlsx",
+                FileName = $"{client.FullName}_Leads_{Helpers.EasternTimeHelper.Now:yyyyMMdd_HHmmss}.xlsx",
                 Filter = "Excel Workbook (*.xlsx)|*.xlsx",
                 Title = "Export Client Leads to Excel"
             };

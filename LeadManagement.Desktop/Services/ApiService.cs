@@ -903,6 +903,34 @@ namespace LeadManagement.Desktop.Services
             catch (Exception ex) { return (false, $"Error updating lead: {ex.Message}", null); }
         }
 
+        /// <summary>Permanently deletes a lead from masterlist and all assigned clients via POST /leads/{id}/delete.</summary>
+        public async Task<(bool Success, string Message)> DeleteLeadAsync(int leadId, string? reason = null)
+        {
+            try
+            {
+                var actorName = !string.IsNullOrWhiteSpace(CurrentUser?.FullName)
+                    ? CurrentUser!.FullName
+                    : (CurrentUser?.Username ?? "System Administrator");
+
+                var payload = new
+                {
+                    id = leadId,
+                    deleted_by_id = CurrentUser?.Id,
+                    deleted_by_name = actorName,
+                    reason = string.IsNullOrWhiteSpace(reason) ? null : reason.Trim()
+                };
+                var json = JsonSerializer.Serialize(payload);
+                var content = new StringContent(json, Encoding.UTF8, "application/json");
+                var response = await _httpClient.PostAsync($"leads/{leadId}/delete", content);
+                var responseBody = await response.Content.ReadAsStringAsync();
+                var result = JsonSerializer.Deserialize<ApiResponse<object>>(responseBody);
+                if (result == null) return (false, "Unable to parse server response.");
+                return (result.Success, result.Message);
+            }
+            catch (HttpRequestException) { return (false, "Cannot connect to server. Please ensure XAMPP Apache & MySQL are running."); }
+            catch (Exception ex) { return (false, $"Error deleting lead: {ex.Message}"); }
+        }
+
         /// <summary>Retrieves assigned clients and call history for a lead via GET /leads/{leadId}/history.</summary>
         public async Task<(bool Success, string Message, LeadHistoryData? Data)> GetLeadHistoryAsync(int leadId)
         {
