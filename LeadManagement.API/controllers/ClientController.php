@@ -862,6 +862,17 @@ class ClientController
         $fetchStmt->execute([$leadId]);
         $updatedLead = $fetchStmt->fetch();
 
+        $biz = trim((string)($updatedLead['business_name'] ?? $updatedLead['contact_name'] ?? "Lead #{$leadId}"));
+        $status = trim((string)($updatedLead['call_disposition'] ?? $updatedLead['status'] ?? ''));
+        $detail = $status !== '' ? "{$biz} ({$status})" : $biz;
+        SyncEvent::emit(
+            'AGENT_LEAD_UPDATED',
+            'clients',
+            'Lead Updated',
+            "Updated {$detail}",
+            isset($updatedLead['client_id']) ? (int)$updatedLead['client_id'] : null
+        );
+
         Response::success($updatedLead, 'Client lead updated successfully');
     }
 

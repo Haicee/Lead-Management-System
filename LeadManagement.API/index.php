@@ -25,6 +25,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'OPTIONS') {
 // ── Load Core ──
 require_once __DIR__ . '/core/Database.php';
 require_once __DIR__ . '/core/Response.php';
+require_once __DIR__ . '/core/SyncEvent.php';
 
 // ── Parse the Request ──
 $requestUri = $_SERVER['REQUEST_URI'];
@@ -49,6 +50,12 @@ try {
             'system'  => 'Lead Management System API',
             'time'    => date('Y-m-d H:i:s'),
         ], 'API is running');
+    }
+
+    // Real-time Sync Events Route
+    elseif ($path === 'sync/events' && $method === 'GET') {
+        $sinceId = isset($_GET['since']) ? (int) $_GET['since'] : 0;
+        Response::success(SyncEvent::getSince($sinceId));
     }
 
     // Dashboard Routes

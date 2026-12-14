@@ -100,9 +100,22 @@ namespace LeadManagement.Desktop.Services
                     AuthToken = result.Data.Token;
                     CurrentUser = result.Data.User;
 
-                    // Set the token for future requests
+                    // Set the token and actor headers for future requests
                     _httpClient.DefaultRequestHeaders.Remove("Authorization");
                     _httpClient.DefaultRequestHeaders.Add("Authorization", $"Bearer {AuthToken}");
+
+                    _httpClient.DefaultRequestHeaders.Remove("X-User-Id");
+                    _httpClient.DefaultRequestHeaders.Remove("X-User-Name");
+                    _httpClient.DefaultRequestHeaders.Remove("X-User-Role");
+                    if (CurrentUser != null)
+                    {
+                        var displayName = !string.IsNullOrWhiteSpace(CurrentUser.FullName)
+                            ? CurrentUser.FullName
+                            : CurrentUser.Username;
+                        _httpClient.DefaultRequestHeaders.TryAddWithoutValidation("X-User-Id", CurrentUser.Id.ToString());
+                        _httpClient.DefaultRequestHeaders.TryAddWithoutValidation("X-User-Name", displayName);
+                        _httpClient.DefaultRequestHeaders.TryAddWithoutValidation("X-User-Role", CurrentUser.Role);
+                    }
 
                     return (true, result.Message);
                 }
@@ -1165,11 +1178,43 @@ namespace LeadManagement.Desktop.Services
             }
         }
 
+        /// <summary>
+        /// Polls the backend for real-time sync events newer than sinceId.
+        /// </summary>
+        public async Task<(bool Success, SyncEventsResponse? Data)> GetSyncEventsAsync(long sinceId)
+        {
+            try
+            {
+                using var cts = new System.Threading.CancellationTokenSource(TimeSpan.FromSeconds(8));
+                var response = await _httpClient.GetAsync($"sync/events?since={sinceId}", cts.Token);
+                if (!response.IsSuccessStatusCode)
+                {
+                    return (false, null);
+                }
+
+                var responseBody = await response.Content.ReadAsStringAsync(cts.Token);
+                var result = JsonSerializer.Deserialize<ApiResponse<SyncEventsResponse>>(responseBody);
+                if (result == null || !result.Success)
+                {
+                    return (false, null);
+                }
+
+                return (true, result.Data);
+            }
+            catch
+            {
+                return (false, null);
+            }
+        }
+
         public void Logout()
         {
             AuthToken = null;
             CurrentUser = null;
             _httpClient.DefaultRequestHeaders.Remove("Authorization");
+            _httpClient.DefaultRequestHeaders.Remove("X-User-Id");
+            _httpClient.DefaultRequestHeaders.Remove("X-User-Name");
+            _httpClient.DefaultRequestHeaders.Remove("X-User-Role");
         }
     }
 }
