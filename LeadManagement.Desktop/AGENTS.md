@@ -42,3 +42,6 @@ Do not modify the PHP backend or install additional packages.
 Before editing, explain which files you intend to modify. Then implement the shell in small, focused changes.
 
 After implementation, report the files changed and any build issues. Do not claim a successful build unless it was verified.
+
+
+configure the ApiService.cs for the server IPV4 ADDRESS 

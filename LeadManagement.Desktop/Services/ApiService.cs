@@ -1,4 +1,5 @@
 using System;
+using System.IO;
 using System.Net.Http;
 using System.Text;
 using System.Text.Json;
@@ -17,7 +18,12 @@ namespace LeadManagement.Desktop.Services
         public static ApiService Instance => _instance.Value;
 
         private readonly HttpClient _httpClient;
-        private const string BaseUrl = "http://localhost/lms-api";
+        private const string DefaultBaseUrl = "http://localhost/lms-api";
+
+        /// <summary>
+        /// The active API base URL loaded from appsettings.json (or default fallback).
+        /// </summary>
+        public string CurrentBaseUrl { get; }
 
         /// <summary>
         /// The auth token received after a successful login.
@@ -31,12 +37,40 @@ namespace LeadManagement.Desktop.Services
 
         private ApiService()
         {
+            CurrentBaseUrl = LoadBaseUrl();
             _httpClient = new HttpClient
             {
-                BaseAddress = new Uri(BaseUrl + "/"),
+                BaseAddress = new Uri(CurrentBaseUrl + "/"),
                 Timeout = TimeSpan.FromMinutes(5)
             };
             _httpClient.DefaultRequestHeaders.Add("Accept", "application/json");
+        }
+
+        private static string LoadBaseUrl()
+        {
+            try
+            {
+                var configPath = Path.Combine(AppContext.BaseDirectory, "appsettings.json");
+                if (File.Exists(configPath))
+                {
+                    using var doc = JsonDocument.Parse(File.ReadAllText(configPath));
+                    if (doc.RootElement.TryGetProperty("ApiBaseUrl", out var urlElement))
+                    {
+                        var configuredUrl = urlElement.GetString()?.Trim().TrimEnd('/');
+                        if (!string.IsNullOrWhiteSpace(configuredUrl) &&
+                            Uri.TryCreate(configuredUrl, UriKind.Absolute, out _))
+                        {
+                            return configuredUrl;
+                        }
+                    }
+                }
+            }
+            catch
+            {
+                // Fall back to DefaultBaseUrl if config cannot be read or parsed.
+            }
+
+            return DefaultBaseUrl;
         }
 
         /// <summary>
@@ -77,7 +111,7 @@ namespace LeadManagement.Desktop.Services
             }
             catch (HttpRequestException)
             {
-                return (false, "Cannot connect to the server. Please ensure XAMPP Apache is running.");
+                return (false, $"Cannot connect to the server at {CurrentBaseUrl}. Please ensure XAMPP Apache is running and port 80 is reachable.");
             }
             catch (TaskCanceledException)
             {
