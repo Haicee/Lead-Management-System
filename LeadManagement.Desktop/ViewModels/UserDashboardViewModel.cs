@@ -41,6 +41,7 @@ namespace LeadManagement.Desktop.ViewModels
         private List<LeadModel> _allPreviewLeads = new();
         private string _activePreviewClientName = string.Empty;
         private ClientModel? _activePreviewClient;
+        private ClientFileModel? _activePreviewFile;
         private Views.ScriptViewerWindow? _activeScriptWindow;
         private int _activeScriptClientId;
 
@@ -435,6 +436,7 @@ namespace LeadManagement.Desktop.ViewModels
             IsPreviewOpen    = true;
             _activePreviewClientName = file.ClientName ?? string.Empty;
             _activePreviewClient = AssignedClients.FirstOrDefault(c => c.Id == file.ClientId);
+            _activePreviewFile = file;
             PreviewTitle     = file.FileName;
             PreviewSubtitle  = $"{file.ClientName}  ·  {file.TotalLeads:N0} leads  ·  {file.FileSize}  ·  {file.FormattedDate}";
             PreviewSearchText = string.Empty;
@@ -552,6 +554,7 @@ namespace LeadManagement.Desktop.ViewModels
             IsLoadingPreview = true;
             IsPreviewOpen    = true;
             _activePreviewClient = client;
+            _activePreviewFile = null;
             _activePreviewClientName = client.FullName ?? string.Empty;
             PreviewTitle     = $"{client.FullName}'s Assigned Leads";
             PreviewSubtitle  = $"{client.FullName}  ·  {client.TotalLeads:N0} assigned leads";
@@ -665,9 +668,84 @@ namespace LeadManagement.Desktop.ViewModels
         private void ExecuteClosePreview()
         {
             IsPreviewOpen = false;
+            _activePreviewFile = null;
+            _activePreviewClient = null;
             PreviewSearchText = string.Empty;
             _allPreviewLeads.Clear();
             FilteredPreviewLeads = new ObservableCollection<LeadModel>();
+        }
+
+        /// <summary>
+        /// Silently refreshes the currently open file or client lead preview when
+        /// real-time sync detects changes from another user, preserving search filters.
+        /// </summary>
+        public async Task RefreshActivePreviewSilentlyAsync()
+        {
+            if (!IsPreviewOpen || IsLoadingPreview || IsLeadProfileModalOpen)
+            {
+                return;
+            }
+
+            try
+            {
+                List<LeadModel>? leads = null;
+                ClientModel? client = null;
+
+                if (_activePreviewFile != null)
+                {
+                    var (ok, _, data) = await ApiService.Instance.GetClientFileLeadsAsync(_activePreviewFile.Id);
+                    if (ok && data?.Leads != null)
+                    {
+                        leads = data.Leads;
+                        var targetClientId = _activePreviewFile.ClientId > 0 ? _activePreviewFile.ClientId : data.ClientId;
+                        client = AssignedClients.FirstOrDefault(c => c.Id == targetClientId) ?? _activePreviewClient;
+                    }
+                }
+                else if (_activePreviewClient != null)
+                {
+                    var (ok, _, fetched) = await ApiService.Instance.GetClientLeadsAsync(_activePreviewClient.Id);
+                    if (ok && fetched != null)
+                    {
+                        leads = fetched;
+                        client = AssignedClients.FirstOrDefault(c => c.Id == _activePreviewClient.Id) ?? _activePreviewClient;
+                    }
+                }
+
+                if (leads == null || !IsPreviewOpen || IsLeadProfileModalOpen)
+                {
+                    return;
+                }
+
+                _allPreviewLeads = leads;
+                var agentOptions = ProfileAgentOptions.Count > 0
+                    ? new ObservableCollection<string>(ProfileAgentOptions)
+                    : new ObservableCollection<string> { "" };
+
+                if (client?.AssignedAgentNames != null)
+                {
+                    foreach (var name in client.AssignedAgentNames)
+                    {
+                        if (!string.IsNullOrWhiteSpace(name) && !agentOptions.Contains(name.Trim()))
+                        {
+                            agentOptions.Add(name.Trim());
+                        }
+                    }
+                }
+
+                _lastSyncedDispositions.Clear();
+                foreach (var lead in _allPreviewLeads)
+                {
+                    _lastSyncedDispositions[lead.Id] = lead.CallDisposition ?? string.Empty;
+                    lead.AvailableAgentOptions = agentOptions;
+                    lead.OnFieldChanged = (l, field) => SyncLeadField(l, field);
+                }
+
+                ApplyPreviewSearch();
+            }
+            catch
+            {
+                // Ignore transient network errors during silent background refresh
+            }
         }
 
         // ----------------------------------------------------------------

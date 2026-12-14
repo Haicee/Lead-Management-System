@@ -793,6 +793,11 @@ class LeadController
         $fetchStmt->execute([$leadId]);
         $updatedLead = $fetchStmt->fetch();
 
+        $biz = trim((string)($updatedLead['business_name'] ?? $updatedLead['contact_name'] ?? "Lead #{$leadId}"));
+        $disp = trim((string)($updatedLead['call_disposition'] ?? $updatedLead['status'] ?? ''));
+        $msg = $disp !== '' ? "Updated {$biz} ({$disp})" : "Updated {$biz}";
+        SyncEvent::emit('LEAD_UPDATED', 'leads', 'Lead Updated', $msg);
+
         Response::success($updatedLead, 'Lead updated successfully');
     }
 

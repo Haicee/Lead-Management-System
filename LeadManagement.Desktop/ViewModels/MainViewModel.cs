@@ -29,15 +29,10 @@ namespace LeadManagement.Desktop.ViewModels
         private bool _isLoadingDashboard = false;
         private ObservableCollection<AdminActivityModel> _adminActivities = new();
 
-        // Real-time Sync & Notification state
+        // Real-time Data Sync state
         private readonly DispatcherTimer _syncTimer;
-        private readonly DispatcherTimer _toastDismissTimer;
         private long _lastSyncEventId = 0;
         private bool _isSyncPolling = false;
-        private bool _isSyncNotificationVisible = false;
-        private string _syncNotificationTitle = string.Empty;
-        private string _syncNotificationMessage = string.Empty;
-        private string _syncNotificationMeta = string.Empty;
 
         public MainViewModel()
         {
@@ -47,23 +42,12 @@ namespace LeadManagement.Desktop.ViewModels
             NavigateCommand = new RelayCommand(ExecuteNavigate);
             ToggleSidebarCommand = new RelayCommand(ExecuteToggleSidebar);
             RefreshDashboardCommand = new RelayCommand(async () => await LoadDashboardStatsAsync());
-            DismissSyncNotificationCommand = new RelayCommand(() => IsSyncNotificationVisible = false);
 
             _syncTimer = new DispatcherTimer
             {
-                Interval = TimeSpan.FromSeconds(3)
+                Interval = TimeSpan.FromSeconds(2)
             };
             _syncTimer.Tick += async (_, _) => await PollSyncEventsAsync();
-
-            _toastDismissTimer = new DispatcherTimer
-            {
-                Interval = TimeSpan.FromSeconds(6)
-            };
-            _toastDismissTimer.Tick += (_, _) =>
-            {
-                _toastDismissTimer.Stop();
-                IsSyncNotificationVisible = false;
-            };
         }
 
         public string AppTitle => "Leads Management System";
@@ -265,33 +249,6 @@ namespace LeadManagement.Desktop.ViewModels
         public ICommand NavigateCommand { get; }
         public ICommand ToggleSidebarCommand { get; }
         public ICommand RefreshDashboardCommand { get; }
-        public ICommand DismissSyncNotificationCommand { get; }
-
-        // --- Real-Time Notification Toast Properties ---
-
-        public bool IsSyncNotificationVisible
-        {
-            get => _isSyncNotificationVisible;
-            set => SetProperty(ref _isSyncNotificationVisible, value);
-        }
-
-        public string SyncNotificationTitle
-        {
-            get => _syncNotificationTitle;
-            set => SetProperty(ref _syncNotificationTitle, value);
-        }
-
-        public string SyncNotificationMessage
-        {
-            get => _syncNotificationMessage;
-            set => SetProperty(ref _syncNotificationMessage, value);
-        }
-
-        public string SyncNotificationMeta
-        {
-            get => _syncNotificationMeta;
-            set => SetProperty(ref _syncNotificationMeta, value);
-        }
 
         private void ExecuteToggleSidebar()
         {
@@ -447,12 +404,11 @@ namespace LeadManagement.Desktop.ViewModels
             }
         }
 
-        // --- Real-Time Sync & Notifications ---
+        // --- Real-Time Data Sync ---
 
         private void StartRealtimeSync()
         {
             _lastSyncEventId = 0;
-            IsSyncNotificationVisible = false;
             _syncTimer.Start();
             _ = PollSyncEventsAsync();
         }
@@ -460,9 +416,7 @@ namespace LeadManagement.Desktop.ViewModels
         private void StopRealtimeSync()
         {
             _syncTimer.Stop();
-            _toastDismissTimer.Stop();
             _lastSyncEventId = 0;
-            IsSyncNotificationVisible = false;
         }
 
         private async Task PollSyncEventsAsync()
@@ -501,10 +455,6 @@ namespace LeadManagement.Desktop.ViewModels
                     return;
                 }
 
-                // Show toast for the latest change from another user
-                var latest = externalEvents[^1];
-                ShowSyncNotification(latest);
-
                 // Refresh affected views silently
                 var scopes = new HashSet<string>(externalEvents.Select(e => e.Scope), StringComparer.OrdinalIgnoreCase);
                 await RefreshViewsForScopesAsync(scopes);
@@ -517,22 +467,6 @@ namespace LeadManagement.Desktop.ViewModels
             {
                 _isSyncPolling = false;
             }
-        }
-
-        private void ShowSyncNotification(SyncEventModel syncEvent)
-        {
-            var actor = string.IsNullOrWhiteSpace(syncEvent.ActorName) ? "System" : syncEvent.ActorName;
-            var roleTag = string.Equals(syncEvent.ActorRole, "admin", StringComparison.OrdinalIgnoreCase)
-                ? "Admin"
-                : "Agent";
-
-            SyncNotificationTitle = string.IsNullOrWhiteSpace(syncEvent.Title) ? "Live Update" : syncEvent.Title;
-            SyncNotificationMessage = syncEvent.Message;
-            SyncNotificationMeta = $"Updated by {actor} ({roleTag}) • Just now";
-            IsSyncNotificationVisible = true;
-
-            _toastDismissTimer.Stop();
-            _toastDismissTimer.Start();
         }
 
         private async Task RefreshViewsForScopesAsync(HashSet<string> scopes)
@@ -570,6 +504,7 @@ namespace LeadManagement.Desktop.ViewModels
                 if (scopes.Contains("clients") || scopes.Contains("leads"))
                 {
                     await UserDashboard.LoadAssignedClientsAsync();
+                    await UserDashboard.RefreshActivePreviewSilentlyAsync();
                 }
             }
         }
