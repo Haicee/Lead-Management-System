@@ -9,6 +9,7 @@
  */
 
 require_once __DIR__ . '/Database.php';
+require_once __DIR__ . '/SyncEvent.php';
 
 class ActivityLogger
 {
@@ -64,6 +65,25 @@ class ActivityLogger
                 $itemCount
             ]);
             $newId = (int) $db->lastInsertId();
+
+            // Emit real-time sync event so connected clients refresh & get notified
+            $normalizedType = strtoupper(trim($actionType));
+            $scope = match ($normalizedType) {
+                'CLIENT_MANAGE' => 'clients',
+                'USER_MANAGE'   => 'users',
+                'DELETE_BATCH'  => 'batches',
+                default         => 'leads',
+            };
+            SyncEvent::emit(
+                $normalizedType,
+                $scope,
+                trim($title),
+                trim($description),
+                null,
+                $adminId,
+                $adminName,
+                'admin'
+            );
 
             // 2. Strict Database Auto-Prune:
             // Ensure only the latest 10 rows ever remain in the database table!

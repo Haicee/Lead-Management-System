@@ -44,4 +44,4 @@ Before editing, explain which files you intend to modify. Then implement the she
 After implementation, report the files changed and any build issues. Do not claim a successful build unless it was verified.
 
 
-configure the ApiService.cs for the server IPV4 ADDRESS 
+configure the appsetting.json for the server IPV4 ADDRESS to connect you locally with client.

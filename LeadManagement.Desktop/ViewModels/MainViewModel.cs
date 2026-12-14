@@ -1,7 +1,10 @@
 using System;
+using System.Collections.Generic;
 using System.Collections.ObjectModel;
+using System.Linq;
 using System.Threading.Tasks;
 using System.Windows.Input;
+using System.Windows.Threading;
 using LeadManagement.Desktop.Models;
 using LeadManagement.Desktop.Services;
 
@@ -26,6 +29,16 @@ namespace LeadManagement.Desktop.ViewModels
         private bool _isLoadingDashboard = false;
         private ObservableCollection<AdminActivityModel> _adminActivities = new();
 
+        // Real-time Sync & Notification state
+        private readonly DispatcherTimer _syncTimer;
+        private readonly DispatcherTimer _toastDismissTimer;
+        private long _lastSyncEventId = 0;
+        private bool _isSyncPolling = false;
+        private bool _isSyncNotificationVisible = false;
+        private string _syncNotificationTitle = string.Empty;
+        private string _syncNotificationMessage = string.Empty;
+        private string _syncNotificationMeta = string.Empty;
+
         public MainViewModel()
         {
             // Commands
@@ -34,6 +47,23 @@ namespace LeadManagement.Desktop.ViewModels
             NavigateCommand = new RelayCommand(ExecuteNavigate);
             ToggleSidebarCommand = new RelayCommand(ExecuteToggleSidebar);
             RefreshDashboardCommand = new RelayCommand(async () => await LoadDashboardStatsAsync());
+            DismissSyncNotificationCommand = new RelayCommand(() => IsSyncNotificationVisible = false);
+
+            _syncTimer = new DispatcherTimer
+            {
+                Interval = TimeSpan.FromSeconds(3)
+            };
+            _syncTimer.Tick += async (_, _) => await PollSyncEventsAsync();
+
+            _toastDismissTimer = new DispatcherTimer
+            {
+                Interval = TimeSpan.FromSeconds(6)
+            };
+            _toastDismissTimer.Tick += (_, _) =>
+            {
+                _toastDismissTimer.Stop();
+                IsSyncNotificationVisible = false;
+            };
         }
 
         public string AppTitle => "Leads Management System";
@@ -235,6 +265,33 @@ namespace LeadManagement.Desktop.ViewModels
         public ICommand NavigateCommand { get; }
         public ICommand ToggleSidebarCommand { get; }
         public ICommand RefreshDashboardCommand { get; }
+        public ICommand DismissSyncNotificationCommand { get; }
+
+        // --- Real-Time Notification Toast Properties ---
+
+        public bool IsSyncNotificationVisible
+        {
+            get => _isSyncNotificationVisible;
+            set => SetProperty(ref _isSyncNotificationVisible, value);
+        }
+
+        public string SyncNotificationTitle
+        {
+            get => _syncNotificationTitle;
+            set => SetProperty(ref _syncNotificationTitle, value);
+        }
+
+        public string SyncNotificationMessage
+        {
+            get => _syncNotificationMessage;
+            set => SetProperty(ref _syncNotificationMessage, value);
+        }
+
+        public string SyncNotificationMeta
+        {
+            get => _syncNotificationMeta;
+            set => SetProperty(ref _syncNotificationMeta, value);
+        }
 
         private void ExecuteToggleSidebar()
         {
@@ -295,6 +352,9 @@ namespace LeadManagement.Desktop.ViewModels
                         UserDashboard.CurrentUserView = "MyLeads";
                         _ = UserDashboard.LoadAssignedClientsAsync();
                     }
+
+                    // Start real-time sync polling
+                    StartRealtimeSync();
                 }
                 else
                 {
@@ -309,6 +369,7 @@ namespace LeadManagement.Desktop.ViewModels
 
         private void ExecuteLogout()
         {
+            StopRealtimeSync();
             ApiService.Instance.Logout();
 
             // Reset all login state
@@ -383,6 +444,133 @@ namespace LeadManagement.Desktop.ViewModels
             finally
             {
                 IsLoadingDashboard = false;
+            }
+        }
+
+        // --- Real-Time Sync & Notifications ---
+
+        private void StartRealtimeSync()
+        {
+            _lastSyncEventId = 0;
+            IsSyncNotificationVisible = false;
+            _syncTimer.Start();
+            _ = PollSyncEventsAsync();
+        }
+
+        private void StopRealtimeSync()
+        {
+            _syncTimer.Stop();
+            _toastDismissTimer.Stop();
+            _lastSyncEventId = 0;
+            IsSyncNotificationVisible = false;
+        }
+
+        private async Task PollSyncEventsAsync()
+        {
+            if (!IsLoggedIn || _isSyncPolling)
+            {
+                return;
+            }
+
+            _isSyncPolling = true;
+            try
+            {
+                var (success, data) = await ApiService.Instance.GetSyncEventsAsync(_lastSyncEventId);
+                if (!success || data == null)
+                {
+                    return;
+                }
+
+                if (data.LatestId > _lastSyncEventId)
+                {
+                    _lastSyncEventId = data.LatestId;
+                }
+
+                if (data.Events == null || data.Events.Count == 0)
+                {
+                    return;
+                }
+
+                var currentUserId = ApiService.Instance.CurrentUser?.Id;
+                var externalEvents = data.Events
+                    .Where(e => !currentUserId.HasValue || !e.ActorId.HasValue || e.ActorId.Value != currentUserId.Value)
+                    .ToList();
+
+                if (externalEvents.Count == 0)
+                {
+                    return;
+                }
+
+                // Show toast for the latest change from another user
+                var latest = externalEvents[^1];
+                ShowSyncNotification(latest);
+
+                // Refresh affected views silently
+                var scopes = new HashSet<string>(externalEvents.Select(e => e.Scope), StringComparer.OrdinalIgnoreCase);
+                await RefreshViewsForScopesAsync(scopes);
+            }
+            catch
+            {
+                // Silently ignore transient network blips during background sync
+            }
+            finally
+            {
+                _isSyncPolling = false;
+            }
+        }
+
+        private void ShowSyncNotification(SyncEventModel syncEvent)
+        {
+            var actor = string.IsNullOrWhiteSpace(syncEvent.ActorName) ? "System" : syncEvent.ActorName;
+            var roleTag = string.Equals(syncEvent.ActorRole, "admin", StringComparison.OrdinalIgnoreCase)
+                ? "Admin"
+                : "Agent";
+
+            SyncNotificationTitle = string.IsNullOrWhiteSpace(syncEvent.Title) ? "Live Update" : syncEvent.Title;
+            SyncNotificationMessage = syncEvent.Message;
+            SyncNotificationMeta = $"Updated by {actor} ({roleTag}) • Just now";
+            IsSyncNotificationVisible = true;
+
+            _toastDismissTimer.Stop();
+            _toastDismissTimer.Start();
+        }
+
+        private async Task RefreshViewsForScopesAsync(HashSet<string> scopes)
+        {
+            if (!IsLoggedIn)
+            {
+                return;
+            }
+
+            if (IsAdmin)
+            {
+                if (CurrentView == "Dashboard")
+                {
+                    await LoadDashboardStatsAsync();
+                }
+                else if (CurrentView == "LeadMasterlist" && (scopes.Contains("leads") || scopes.Contains("clients")) && !Masterlist.IsLeadProfileModalOpen)
+                {
+                    await Masterlist.LoadLeadsAsync();
+                }
+                else if (CurrentView == "ManageClients" && (scopes.Contains("clients") || scopes.Contains("leads")))
+                {
+                    await ManageClients.LoadClientsAsync(preserveBanner: true);
+                }
+                else if (CurrentView == "ImportHistory" && (scopes.Contains("batches") || scopes.Contains("leads")))
+                {
+                    await ImportHistory.LoadBatchesAsync();
+                }
+                else if (CurrentView == "UserManagement" && scopes.Contains("users"))
+                {
+                    await UserManagement.LoadUsersAsync();
+                }
+            }
+            else
+            {
+                if (scopes.Contains("clients") || scopes.Contains("leads"))
+                {
+                    await UserDashboard.LoadAssignedClientsAsync();
+                }
             }
         }
     }

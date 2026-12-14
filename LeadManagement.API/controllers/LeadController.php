@@ -1152,6 +1152,17 @@ class LeadController
         $fetch->execute([$newId]);
         $entry = $fetch->fetch();
 
+        $callSummary = $disposition !== '' ? "Call #{$callNumber} ({$disposition})" : "Call #{$callNumber}";
+        SyncEvent::emit(
+            'CALL_LOGGED',
+            'leads',
+            'Call Logged',
+            "{$agentName} logged {$callSummary} on {$clientNames}",
+            null,
+            $agentId,
+            $agentName
+        );
+
         Response::success($entry, 'Call history recorded');
     }
 
@@ -1217,7 +1228,18 @@ class LeadController
 
         $fetch = $this->db->prepare("SELECT * FROM `lead_call_history` WHERE `id` = ?");
         $fetch->execute([$historyId]);
-        Response::success($fetch->fetch(), 'Call history updated');
+        $updatedEntry = $fetch->fetch();
+
+        $dispLabel = trim((string)($updatedEntry['call_disposition'] ?? ''));
+        $msg = $dispLabel !== '' ? "Updated call disposition to {$dispLabel}" : "Updated call notes";
+        SyncEvent::emit(
+            'CALL_UPDATED',
+            'leads',
+            'Call History Updated',
+            $msg
+        );
+
+        Response::success($updatedEntry, 'Call history updated');
     }
 
     /**
