@@ -482,10 +482,6 @@ namespace LeadManagement.Desktop.ViewModels
                 {
                     await LoadDashboardStatsAsync();
                 }
-                else if (CurrentView == "LeadMasterlist" && (scopes.Contains("leads") || scopes.Contains("clients")) && !Masterlist.IsLeadProfileModalOpen)
-                {
-                    await Masterlist.LoadLeadsAsync();
-                }
                 else if (CurrentView == "ManageClients" && (scopes.Contains("clients") || scopes.Contains("leads")))
                 {
                     await ManageClients.LoadClientsAsync(preserveBanner: true);

@@ -6,6 +6,7 @@
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
     <UseWPF>true</UseWPF>
+    <ApplicationIcon>Assets\vas-logo.ico</ApplicationIcon>
   </PropertyGroup>
 
   <ItemGroup>
@@ -26,6 +27,7 @@
     <Resource Include="Assets\vas-logo-nobg.png" />
     <Resource Include="Assets\vas-logo-term.jpg" />
     <Resource Include="Assets\vas-logo.jpg" />
+    <Resource Include="Assets\vas-logo.ico" />
   </ItemGroup>
 
   <ItemGroup>

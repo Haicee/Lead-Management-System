@@ -8,6 +8,7 @@
         xmlns:viewmodels="clr-namespace:LeadManagement.Desktop.ViewModels"
         mc:Ignorable="d"
         Title="Leads Management System" 
+        Icon="pack://application:,,,/Assets/vas-logo.ico"
         Height="800" Width="1240"
         MinHeight="650" MinWidth="980"
         WindowStartupLocation="CenterScreen"
