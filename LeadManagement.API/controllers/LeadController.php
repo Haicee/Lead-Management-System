@@ -90,7 +90,7 @@ class LeadController
                 $values = [];
 
                 foreach ($chunk as $lead) {
-                    $placeholders[] = "(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)";
+                    $placeholders[] = "(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)";
                     $status = !empty($lead['status']) ? $lead['status'] : $initialStatus;
                     $businessName = trim($lead['business_name'] ?? '');
 
@@ -98,36 +98,50 @@ class LeadController
                         $businessName = 'Unnamed Lead #' . ($inserted + 1);
                     }
 
+                    $callDate = !empty($lead['call_date']) ? trim((string)$lead['call_date']) : null;
+                    $callDisp = trim((string)($lead['call_disposition'] ?? $lead['call_composition'] ?? ''));
+                    $agent = trim((string)($lead['assigned_agent'] ?? $lead['agent'] ?? ''));
+                    $notes = trim((string)($lead['notes'] ?? ''));
+                    $callCount = isset($lead['call_count']) && $lead['call_count'] !== '' ? max(0, (int)$lead['call_count']) : 0;
+                    $email = trim((string)($lead['email'] ?? ''));
+
                     array_push(
                         $values,
                         $batchId,
                         $batchName,
+                        $callDate,
+                        $callDisp,
+                        $agent,
+                        $notes,
+                        $callCount,
                         $status,
                         $businessName,
-                        trim($lead['address'] ?? ''),
-                        trim($lead['city'] ?? ''),
-                        trim($lead['county'] ?? ''),
-                        trim($lead['state'] ?? 'NE'),
-                        trim($lead['zip_code'] ?? ''),
-                        trim($lead['cell_number'] ?? ''),
-                        trim($lead['fax'] ?? ''),
-                        trim($lead['annual_sales'] ?? 'Less than 500,000'),
-                        trim($lead['number_of_employees'] ?? '1 to 4'),
-                        trim($lead['title'] ?? ''),
-                        trim($lead['contact_name'] ?? ''),
-                        trim($lead['website'] ?? ''),
-                        trim($lead['sic_code'] ?? ''),
-                        trim($lead['sic_description'] ?? ''),
-                        trim($lead['naics_code'] ?? ''),
-                        trim($lead['naics_description'] ?? '')
+                        trim((string)($lead['address'] ?? '')),
+                        trim((string)($lead['city'] ?? '')),
+                        trim((string)($lead['county'] ?? '')),
+                        trim((string)($lead['state'] ?? 'NE')),
+                        trim((string)($lead['zip_code'] ?? '')),
+                        trim((string)($lead['cell_number'] ?? '')),
+                        trim((string)($lead['fax'] ?? '')),
+                        $email,
+                        trim((string)($lead['annual_sales'] ?? 'Less than 500,000')),
+                        trim((string)($lead['number_of_employees'] ?? '1 to 4')),
+                        trim((string)($lead['title'] ?? '')),
+                        trim((string)($lead['contact_name'] ?? '')),
+                        trim((string)($lead['website'] ?? '')),
+                        trim((string)($lead['sic_code'] ?? '')),
+                        trim((string)($lead['sic_description'] ?? '')),
+                        trim((string)($lead['naics_code'] ?? '')),
+                        trim((string)($lead['naics_description'] ?? ''))
                     );
                     $inserted++;
                 }
 
                 $sql = "INSERT INTO `leads` (
-                    `batch_id`, `batch_name`, `status`, `business_name`, `address`, 
+                    `batch_id`, `batch_name`, `call_date`, `call_disposition`, `assigned_agent`,
+                    `notes`, `call_count`, `status`, `business_name`, `address`, 
                     `city`, `county`, `state`, `zip_code`, `cell_number`, 
-                    `fax`, `annual_sales`, `number_of_employees`, `title`, `contact_name`, 
+                    `fax`, `email`, `annual_sales`, `number_of_employees`, `title`, `contact_name`, 
                     `website`, `sic_code`, `sic_description`, `naics_code`, `naics_description`
                 ) VALUES " . implode(', ', $placeholders);
 

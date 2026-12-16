@@ -547,14 +547,14 @@ namespace LeadManagement.Desktop.ViewModels
                 throw new InvalidOperationException("The CSV file is empty or only contains a header.");
             }
 
-            var rawHeaders = SplitCsvLine(lines[0]).Select(h => h.Trim()).ToList();
-            var mapping = LeadColumnMatcher.MapColumns(rawHeaders);
+            var candidateRows = lines.Take(15).Select(SplitCsvLine).ToList();
+            var (headerIdx, mapping) = LeadColumnMatcher.DetectHeaderRow(candidateRows);
 
-            int totalDataLines = lines.Length - 1;
+            int totalDataLines = Math.Max(1, lines.Length - headerIdx - 1);
             var result = new List<LeadModel>(totalDataLines);
             int rowId = 1;
 
-            for (int i = 1; i < lines.Length; i++)
+            for (int i = headerIdx + 1; i < lines.Length; i++)
             {
                 if (i % 1000 == 0)
                 {
@@ -588,39 +588,29 @@ namespace LeadManagement.Desktop.ViewModels
             if (token.IsCancellationRequested) return null;
             progress?.Report((0, 0, 0, "Opening Excel workbook..."));
 
-            using var workbook = LeadColumnMatcher.OpenWorkbookShared(path);
-            var worksheet = workbook.Worksheets.First();
+            var rows = LeadColumnMatcher.ReadExcelRows(path, token);
+            if (token.IsCancellationRequested) return null;
 
-            var usedRange = worksheet.RangeUsed();
-            if (usedRange == null)
+            if (rows.Count == 0)
             {
                 throw new InvalidOperationException("The selected Excel file appears to be empty.");
             }
-
-            if (token.IsCancellationRequested) return null;
-            progress?.Report((0, 0, 0, "Analyzing rows..."));
-
-            var rows = usedRange.RowsUsed().ToList();
             if (rows.Count <= 1)
             {
                 throw new InvalidOperationException("No data rows found in the Excel file (only a header row detected).");
             }
 
-            int totalDataRows = rows.Count - 1;
+            progress?.Report((0, 0, 0, "Analyzing rows..."));
 
-            // --- Intelligent header detection (row 1) ---
-            var rawHeaders = rows[0].Cells()
-                .Select(c => (c.IsEmpty() ? string.Empty : c.GetFormattedString()).Trim())
-                .ToList();
-
-            var mapping = LeadColumnMatcher.MapColumns(rawHeaders);
-            int colCount = rawHeaders.Count;
+            // --- Intelligent header row detection (handles title/blank rows above headers) ---
+            var (headerIdx, mapping) = LeadColumnMatcher.DetectHeaderRow(rows);
+            int totalDataRows = Math.Max(1, rows.Count - headerIdx - 1);
 
             var result = new List<LeadModel>(totalDataRows);
             int rowId = 1;
             int counter = 0;
 
-            foreach (var row in rows.Skip(1))
+            foreach (var parts in rows.Skip(headerIdx + 1))
             {
                 counter++;
                 if (counter % 1000 == 0)
@@ -629,20 +619,6 @@ namespace LeadManagement.Desktop.ViewModels
                     double pct = (double)counter / totalDataRows * 100.0;
                     progress?.Report((counter, totalDataRows, pct, $"Parsed {counter:N0} of {totalDataRows:N0} rows ({pct:F1}%)..."));
                 }
-
-                var parts = Enumerable.Range(1, colCount)
-                    .Select(colNum =>
-                    {
-                        var cell = row.Cell(colNum);
-                        if (cell.IsEmpty()) return string.Empty;
-                        var val = cell.GetFormattedString().Trim();
-                        if (string.IsNullOrEmpty(val) && cell.HasHyperlink)
-                        {
-                            val = cell.GetHyperlink().ExternalAddress?.ToString()?.Trim() ?? string.Empty;
-                        }
-                        return val;
-                    })
-                    .ToArray();
 
                 if (parts.All(string.IsNullOrWhiteSpace)) continue;
 

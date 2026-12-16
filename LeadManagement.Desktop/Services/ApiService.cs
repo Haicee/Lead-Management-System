@@ -225,7 +225,7 @@ namespace LeadManagement.Desktop.Services
                     totalInserted += result.Data?.InsertedCount ?? currentChunk.Count;
 
                     double pct = Math.Min(100.0, (double)processed / total * 100.0);
-                    var msg = $"Committed chunk {chunkIndex} of {totalChunks} ({processed:N0} / {total:N0} leads - {pct:F1}%)...";
+                    var msg = $"Importing {chunkIndex} of {totalChunks} ({processed:N0} / {total:N0} leads - {pct:F1}%)...";
                     progress?.Report((processed, total, pct, msg));
                 }
 

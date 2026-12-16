@@ -1,8 +1,13 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.IO.Compression;
 using System.Linq;
+using System.Net;
+using System.Text;
 using System.Text.RegularExpressions;
+using System.Threading;
+using System.Xml;
 using ClosedXML.Excel;
 using LeadManagement.Desktop.Models;
 
@@ -316,12 +321,81 @@ namespace LeadManagement.Desktop.Services
             );
 
             mapping.CallCountIndex = MatchBest(
-                new[] { "of cal", "# of cal", "# of call", "# of calls", "call count", "number of call", "number of calls", "calls" },
+                new[] { "of call", "of calls", "of cal", "of", "# of cal", "# of call", "# of calls", "call count", "number of call", "number of calls", "calls" },
                 new[] { "call count", "calls" },
                 Array.Empty<string>()
             );
 
             return mapping;
+        }
+
+        /// <summary>
+        /// Scans the first few rows of a parsed spreadsheet to locate the actual header row
+        /// (handles files with title banners, notes, or blank rows above the column headers).
+        /// </summary>
+        public static (int HeaderRowIndex, ColumnMapping Mapping) DetectHeaderRow(IReadOnlyList<string[]> rows, int maxScanRows = 15)
+        {
+            if (rows == null || rows.Count == 0)
+            {
+                return (0, new ColumnMapping());
+            }
+
+            int limit = Math.Min(maxScanRows, rows.Count);
+            int bestIdx = 0;
+            ColumnMapping bestMapping = MapColumns(rows[0]);
+            int bestScore = ScoreMapping(bestMapping);
+
+            for (int i = 1; i < limit; i++)
+            {
+                var row = rows[i];
+                if (row == null || row.All(string.IsNullOrWhiteSpace)) continue;
+
+                var candidate = MapColumns(row);
+                int score = ScoreMapping(candidate);
+                if (score > bestScore)
+                {
+                    bestScore = score;
+                    bestIdx = i;
+                    bestMapping = candidate;
+                }
+            }
+
+            // Require at least 2 recognized columns to trust a non-zero header row
+            if (bestIdx > 0 && bestScore < 2)
+            {
+                return (0, MapColumns(rows[0]));
+            }
+
+            return (bestIdx, bestMapping);
+        }
+
+        private static int ScoreMapping(ColumnMapping m)
+        {
+            int score = 0;
+            if (m.BusinessNameIndex >= 0) score += 2;
+            if (m.CellNumberIndex >= 0) score += 2;
+            if (m.ContactNameIndex >= 0) score++;
+            if (m.TitleIndex >= 0) score++;
+            if (m.AddressIndex >= 0) score++;
+            if (m.CityIndex >= 0) score++;
+            if (m.CountyIndex >= 0) score++;
+            if (m.StateIndex >= 0) score++;
+            if (m.ZipCodeIndex >= 0) score++;
+            if (m.EmailIndex >= 0) score++;
+            if (m.WebsiteIndex >= 0) score++;
+            if (m.FaxIndex >= 0) score++;
+            if (m.AnnualSalesIndex >= 0) score++;
+            if (m.NumberOfEmployeesIndex >= 0) score++;
+            if (m.SicCodeIndex >= 0) score++;
+            if (m.SicDescriptionIndex >= 0) score++;
+            if (m.NaicsCodeIndex >= 0) score++;
+            if (m.NaicsDescriptionIndex >= 0) score++;
+            if (m.CallDateIndex >= 0) score++;
+            if (m.CallDispositionIndex >= 0) score++;
+            if (m.AssignedAgentIndex >= 0) score++;
+            if (m.NotesIndex >= 0) score++;
+            if (m.CallCountIndex >= 0) score++;
+            return score;
         }
 
         private static bool LooksLikeNumericCode(string? s)
@@ -459,10 +533,34 @@ namespace LeadManagement.Desktop.Services
                 statusVal = defaultStatus;
             }
 
+            int callCount = 0;
+            var rawCalls = Get(mapping.CallCountIndex);
+            if (!string.IsNullOrEmpty(rawCalls) && double.TryParse(rawCalls, System.Globalization.NumberStyles.Any, System.Globalization.CultureInfo.InvariantCulture, out var parsedCallsD) && parsedCallsD >= 0)
+            {
+                callCount = (int)Math.Round(parsedCallsD);
+            }
+
+            var rawCallDate = Get(mapping.CallDateIndex);
+            if (!string.IsNullOrEmpty(rawCallDate) &&
+                double.TryParse(rawCallDate, System.Globalization.NumberStyles.Any, System.Globalization.CultureInfo.InvariantCulture, out var oaDate) &&
+                oaDate >= 20000 && oaDate <= 75000)
+            {
+                try
+                {
+                    rawCallDate = DateTime.FromOADate(oaDate).ToString("MM/dd/yy", System.Globalization.CultureInfo.InvariantCulture);
+                }
+                catch { /* Keep original string if out of range */ }
+            }
+
             return new LeadModel
             {
                 Id                = rowId,
                 BatchName         = batchName,
+                CallDate          = rawCallDate,
+                CallDisposition   = Get(mapping.CallDispositionIndex),
+                AssignedAgent     = Get(mapping.AssignedAgentIndex),
+                Notes             = Get(mapping.NotesIndex),
+                CallCount         = callCount,
                 BusinessName      = bName,
                 ContactName       = cName,
                 Title             = title,
@@ -531,6 +629,514 @@ namespace LeadManagement.Desktop.Services
                 var fileName = Path.GetFileName(path);
                 throw new IOException($"The file '{fileName}' is currently open and locked by another application. Please save and close the file, then try again.", ex);
             }
+        }
+
+        /// <summary>
+        /// Reads all rows from an Excel file (.xlsx or XML/HTML-based .xls) as string arrays.
+        /// Uses ClosedXML first and automatically falls back to a direct OpenXML ZipArchive reader
+        /// when ClosedXML rejects >255-char metadata (e.g., long table headers, data validations, or hyperlinks).
+        /// </summary>
+        public static List<string[]> ReadExcelRows(string path, CancellationToken token = default)
+        {
+            byte[] bytes;
+            try
+            {
+                using var fs = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
+                using var ms = new MemoryStream();
+                fs.CopyTo(ms);
+                bytes = ms.ToArray();
+            }
+            catch (IOException ex) when (ex.Message.Contains("used by another process", StringComparison.OrdinalIgnoreCase) ||
+                                       ex.Message.Contains("being used", StringComparison.OrdinalIgnoreCase))
+            {
+                var fileName = Path.GetFileName(path);
+                throw new IOException($"The file '{fileName}' is currently open and locked by another application. Please save and close the file, then try again.", ex);
+            }
+
+            if (bytes.Length == 0)
+            {
+                throw new InvalidOperationException("The selected Excel file appears to be empty.");
+            }
+
+            // ZIP archive (.xlsx / .xlsm)
+            if (bytes.Length >= 2 && bytes[0] == (byte)'P' && bytes[1] == (byte)'K')
+            {
+                try
+                {
+                    using var ms = new MemoryStream(bytes);
+                    using var workbook = new XLWorkbook(ms);
+                    var worksheet = workbook.Worksheets.First();
+                    var usedRange = worksheet.RangeUsed();
+                    if (usedRange == null) return new List<string[]>();
+
+                    var xlRows = usedRange.RowsUsed().ToList();
+                    if (xlRows.Count == 0) return new List<string[]>();
+
+                    int colCount = xlRows[0].Cells().Count();
+                    var rows = new List<string[]>(xlRows.Count);
+                    foreach (var row in xlRows)
+                    {
+                        if (token.IsCancellationRequested) return rows;
+                        var parts = new string[colCount];
+                        for (int c = 0; c < colCount; c++)
+                        {
+                            var cell = row.Cell(c + 1);
+                            if (cell.IsEmpty())
+                            {
+                                parts[c] = string.Empty;
+                                continue;
+                            }
+                            var val = cell.GetFormattedString().Trim();
+                            if (string.IsNullOrEmpty(val) && cell.HasHyperlink)
+                            {
+                                val = cell.GetHyperlink().ExternalAddress?.ToString()?.Trim() ?? string.Empty;
+                            }
+                            parts[c] = val;
+                        }
+                        rows.Add(parts);
+                    }
+                    return rows;
+                }
+                catch (OperationCanceledException)
+                {
+                    throw;
+                }
+                catch
+                {
+                    // ClosedXML can throw on >255-char table headers, data validations, or hyperlinks.
+                    // Fall back to direct OpenXML XML streaming, which has no 255-char metadata limit.
+                    using var ms = new MemoryStream(bytes);
+                    return ReadXlsxViaOpenXml(ms, token);
+                }
+            }
+
+            // Legacy binary .xls (OLE2 compound document: D0 CF 11 E0)
+            if (bytes.Length >= 4 && bytes[0] == 0xD0 && bytes[1] == 0xCF && bytes[2] == 0x11 && bytes[3] == 0xE0)
+            {
+                throw new InvalidOperationException(
+                    "Legacy binary .xls format is not supported directly. Please open the file in Excel and save it as .xlsx or .csv, then try again.");
+            }
+
+            // Text-based .xls exports (HTML table or XML SpreadsheetML 2003)
+            string textPreview = Encoding.UTF8.GetString(bytes, 0, Math.Min(bytes.Length, 4096)).TrimStart('\uFEFF', ' ', '\t', '\r', '\n');
+            if (textPreview.StartsWith("<", StringComparison.Ordinal))
+            {
+                string fullText = Encoding.UTF8.GetString(bytes);
+                if (textPreview.IndexOf("<Workbook", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                    textPreview.IndexOf("schemas-microsoft-com:office:spreadsheet", StringComparison.OrdinalIgnoreCase) >= 0)
+                {
+                    return ReadSpreadsheetMlRows(fullText, token);
+                }
+                return ReadHtmlTableRows(fullText, token);
+            }
+
+            throw new InvalidOperationException("Unsupported or unrecognized Excel file format. Please save as .xlsx or .csv and try again.");
+        }
+
+        private static List<string[]> ReadXlsxViaOpenXml(Stream stream, CancellationToken token)
+        {
+            using var zip = new ZipArchive(stream, ZipArchiveMode.Read, leaveOpen: true);
+
+            // 1. Load SharedStrings if present
+            var sharedStrings = new List<string>();
+            var ssEntry = GetZipEntryIgnoreCase(zip, "xl/sharedStrings.xml");
+            if (ssEntry != null)
+            {
+                using var ssStream = ssEntry.Open();
+                using var reader = XmlReader.Create(ssStream, new XmlReaderSettings { IgnoreWhitespace = false });
+                var sb = new StringBuilder();
+                bool inSi = false;
+                bool inT = false;
+                bool inRPh = false;
+                while (reader.Read())
+                {
+                    if (token.IsCancellationRequested) break;
+                    if (reader.NodeType == XmlNodeType.Element)
+                    {
+                        if (reader.LocalName == "si")
+                        {
+                            sb.Clear();
+                            if (reader.IsEmptyElement)
+                            {
+                                sharedStrings.Add(string.Empty);
+                                inSi = false;
+                            }
+                            else
+                            {
+                                inSi = true;
+                            }
+                        }
+                        else if (inSi && reader.LocalName == "rPh")
+                        {
+                            inRPh = !reader.IsEmptyElement;
+                        }
+                        else if (inSi && !inRPh && reader.LocalName == "t")
+                        {
+                            inT = !reader.IsEmptyElement;
+                        }
+                    }
+                    else if (inT && (reader.NodeType == XmlNodeType.Text ||
+                                     reader.NodeType == XmlNodeType.SignificantWhitespace ||
+                                     reader.NodeType == XmlNodeType.Whitespace ||
+                                     reader.NodeType == XmlNodeType.CDATA))
+                    {
+                        sb.Append(reader.Value);
+                    }
+                    else if (reader.NodeType == XmlNodeType.EndElement)
+                    {
+                        if (reader.LocalName == "t") inT = false;
+                        else if (reader.LocalName == "rPh") inRPh = false;
+                        else if (reader.LocalName == "si" && inSi)
+                        {
+                            sharedStrings.Add(sb.ToString());
+                            inSi = false;
+                            inT = false;
+                            inRPh = false;
+                        }
+                    }
+                }
+            }
+
+            // 2. Resolve first worksheet path
+            string sheetPath = ResolveFirstWorksheetPath(zip);
+            var sheetEntry = GetZipEntryIgnoreCase(zip, sheetPath)
+                ?? throw new InvalidOperationException("No worksheet found inside the Excel file.");
+
+            // 3. Load external hyperlinks for this sheet if present
+            var relsPath = GetRelsPath(sheetPath);
+            var relTargets = LoadRelationships(zip, relsPath);
+            var cellHyperlinks = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+
+            // 4. Parse worksheet rows & cells
+            var rawRows = new List<Dictionary<int, string>>();
+            int maxColIndex = -1;
+
+            using (var sheetStream = sheetEntry.Open())
+            using (var reader = XmlReader.Create(sheetStream, new XmlReaderSettings { IgnoreWhitespace = false }))
+            {
+                Dictionary<int, string>? currentRow = null;
+                while (reader.Read())
+                {
+                    if (token.IsCancellationRequested) break;
+
+                    if (reader.NodeType == XmlNodeType.Element)
+                    {
+                        if (reader.LocalName == "row")
+                        {
+                            currentRow = new Dictionary<int, string>();
+                        }
+                        else if (reader.LocalName == "c" && currentRow != null)
+                        {
+                            string cellRef = reader.GetAttribute("r") ?? string.Empty;
+                            string cellType = reader.GetAttribute("t") ?? string.Empty;
+                            int colIdx = !string.IsNullOrEmpty(cellRef)
+                                ? GetColumnIndexFromCellRef(cellRef)
+                                : (currentRow.Count > 0 ? currentRow.Keys.Max() + 1 : 0);
+
+                            if (colIdx > maxColIndex) maxColIndex = colIdx;
+
+                            string value = string.Empty;
+                            if (!reader.IsEmptyElement)
+                            {
+                                using var sub = reader.ReadSubtree();
+                                var vBuilder = new StringBuilder();
+                                var isBuilder = new StringBuilder();
+                                bool inV = false;
+                                bool inT = false;
+                                bool hasV = false;
+                                while (sub.Read())
+                                {
+                                    if (sub.NodeType == XmlNodeType.Element)
+                                    {
+                                        if (sub.LocalName == "v" && !sub.IsEmptyElement)
+                                        {
+                                            inV = true;
+                                            hasV = true;
+                                        }
+                                        else if (sub.LocalName == "t" && !sub.IsEmptyElement)
+                                        {
+                                            inT = true;
+                                        }
+                                    }
+                                    else if (sub.NodeType == XmlNodeType.Text ||
+                                             sub.NodeType == XmlNodeType.SignificantWhitespace ||
+                                             sub.NodeType == XmlNodeType.Whitespace ||
+                                             sub.NodeType == XmlNodeType.CDATA)
+                                    {
+                                        if (inV) vBuilder.Append(sub.Value);
+                                        else if (inT) isBuilder.Append(sub.Value);
+                                    }
+                                    else if (sub.NodeType == XmlNodeType.EndElement)
+                                    {
+                                        if (sub.LocalName == "v") inV = false;
+                                        else if (sub.LocalName == "t") inT = false;
+                                    }
+                                }
+
+                                string? vVal = hasV ? vBuilder.ToString() : null;
+                                if (cellType == "s" && int.TryParse(vVal, out int ssIdx) && ssIdx >= 0 && ssIdx < sharedStrings.Count)
+                                {
+                                    value = sharedStrings[ssIdx];
+                                }
+                                else if (cellType == "inlineStr")
+                                {
+                                    value = isBuilder.ToString();
+                                }
+                                else if (cellType == "b")
+                                {
+                                    value = vVal == "1" ? "TRUE" : "FALSE";
+                                }
+                                else if (string.IsNullOrEmpty(cellType) && !string.IsNullOrEmpty(vVal))
+                                {
+                                    // Clean up whole-number floats like "1.0", "77081.0", or "7.136698618E9"
+                                    if (double.TryParse(vVal, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out double numVal) &&
+                                        Math.Abs(numVal % 1) < 1e-9 &&
+                                        Math.Abs(numVal) < 1e15)
+                                    {
+                                        value = ((long)Math.Round(numVal)).ToString(System.Globalization.CultureInfo.InvariantCulture);
+                                    }
+                                    else
+                                    {
+                                        value = vVal;
+                                    }
+                                }
+                                else
+                                {
+                                    value = vVal ?? isBuilder.ToString();
+                                }
+                            }
+
+                            if (!string.IsNullOrEmpty(cellRef) && !string.IsNullOrEmpty(value))
+                            {
+                                currentRow[colIdx] = value.Trim();
+                            }
+                            else if (!string.IsNullOrEmpty(cellRef))
+                            {
+                                currentRow[colIdx] = string.Empty;
+                            }
+                        }
+                        else if (reader.LocalName == "hyperlink")
+                        {
+                            string? hRef = reader.GetAttribute("ref");
+                            string? rId = reader.GetAttribute("id", "http://schemas.openxmlformats.org/officeDocument/2006/relationships")
+                                          ?? reader.GetAttribute("r:id");
+                            if (!string.IsNullOrEmpty(hRef) && !string.IsNullOrEmpty(rId) && relTargets.TryGetValue(rId, out var target))
+                            {
+                                cellHyperlinks[hRef] = target;
+                            }
+                        }
+                    }
+                    else if (reader.NodeType == XmlNodeType.EndElement && reader.LocalName == "row" && currentRow != null)
+                    {
+                        if (currentRow.Count > 0)
+                        {
+                            rawRows.Add(currentRow);
+                        }
+                        currentRow = null;
+                    }
+                }
+            }
+
+            if (rawRows.Count == 0 || maxColIndex < 0)
+            {
+                return new List<string[]>();
+            }
+
+            int colCount = maxColIndex + 1;
+            var result = new List<string[]>(rawRows.Count);
+            for (int r = 0; r < rawRows.Count; r++)
+            {
+                var dict = rawRows[r];
+                var arr = new string[colCount];
+                for (int c = 0; c < colCount; c++)
+                {
+                    dict.TryGetValue(c, out var v);
+                    arr[c] = v ?? string.Empty;
+                }
+                result.Add(arr);
+            }
+
+            // Apply hyperlink URLs for cells whose text was empty
+            if (cellHyperlinks.Count > 0)
+            {
+                foreach (var kv in cellHyperlinks)
+                {
+                    var (rowIdx, colIdx) = ParseCellRef(kv.Key);
+                    if (rowIdx >= 0 && rowIdx < result.Count && colIdx >= 0 && colIdx < colCount && string.IsNullOrEmpty(result[rowIdx][colIdx]))
+                    {
+                        result[rowIdx][colIdx] = kv.Value;
+                    }
+                }
+            }
+
+            return result;
+        }
+
+        private static ZipArchiveEntry? GetZipEntryIgnoreCase(ZipArchive zip, string path)
+        {
+            string normalized = path.TrimStart('/').Replace('\\', '/');
+            return zip.Entries.FirstOrDefault(e => e.FullName.Replace('\\', '/').Equals(normalized, StringComparison.OrdinalIgnoreCase));
+        }
+
+        private static string ResolveFirstWorksheetPath(ZipArchive zip)
+        {
+            var wbEntry = GetZipEntryIgnoreCase(zip, "xl/workbook.xml");
+            if (wbEntry != null)
+            {
+                string? firstRelId = null;
+                using (var s = wbEntry.Open())
+                using (var reader = XmlReader.Create(s))
+                {
+                    while (reader.Read())
+                    {
+                        if (reader.NodeType == XmlNodeType.Element && reader.LocalName == "sheet")
+                        {
+                            firstRelId = reader.GetAttribute("id", "http://schemas.openxmlformats.org/officeDocument/2006/relationships")
+                                         ?? reader.GetAttribute("r:id");
+                            if (!string.IsNullOrEmpty(firstRelId)) break;
+                        }
+                    }
+                }
+
+                if (!string.IsNullOrEmpty(firstRelId))
+                {
+                    var rels = LoadRelationships(zip, "xl/_rels/workbook.xml.rels");
+                    if (rels.TryGetValue(firstRelId, out var target))
+                    {
+                        target = target.TrimStart('/');
+                        if (!target.StartsWith("xl/", StringComparison.OrdinalIgnoreCase))
+                        {
+                            target = "xl/" + target;
+                        }
+                        return target;
+                    }
+                }
+            }
+            return "xl/worksheets/sheet1.xml";
+        }
+
+        private static string GetRelsPath(string partPath)
+        {
+            int idx = partPath.LastIndexOf('/');
+            if (idx < 0) return "_rels/" + partPath + ".rels";
+            return partPath.Substring(0, idx + 1) + "_rels/" + partPath.Substring(idx + 1) + ".rels";
+        }
+
+        private static Dictionary<string, string> LoadRelationships(ZipArchive zip, string relsPath)
+        {
+            var map = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            var entry = GetZipEntryIgnoreCase(zip, relsPath);
+            if (entry == null) return map;
+
+            using var s = entry.Open();
+            using var reader = XmlReader.Create(s);
+            while (reader.Read())
+            {
+                if (reader.NodeType == XmlNodeType.Element && reader.LocalName == "Relationship")
+                {
+                    string? id = reader.GetAttribute("Id");
+                    string? target = reader.GetAttribute("Target");
+                    if (!string.IsNullOrEmpty(id) && !string.IsNullOrEmpty(target))
+                    {
+                        map[id] = target;
+                    }
+                }
+            }
+            return map;
+        }
+
+        private static int GetColumnIndexFromCellRef(string cellRef)
+        {
+            int col = 0;
+            foreach (char ch in cellRef)
+            {
+                if (char.IsLetter(ch))
+                {
+                    col = col * 26 + (char.ToUpperInvariant(ch) - 'A' + 1);
+                }
+                else
+                {
+                    break;
+                }
+            }
+            return Math.Max(0, col - 1);
+        }
+
+        private static (int rowIdx, int colIdx) ParseCellRef(string cellRef)
+        {
+            int col = 0;
+            int row = 0;
+            foreach (char ch in cellRef)
+            {
+                if (char.IsLetter(ch))
+                    col = col * 26 + (char.ToUpperInvariant(ch) - 'A' + 1);
+                else if (char.IsDigit(ch))
+                    row = row * 10 + (ch - '0');
+            }
+            return (row - 1, col - 1);
+        }
+
+        private static List<string[]> ReadSpreadsheetMlRows(string xml, CancellationToken token)
+        {
+            var rows = new List<string[]>();
+            using var sr = new StringReader(xml);
+            using var reader = XmlReader.Create(sr, new XmlReaderSettings { DtdProcessing = DtdProcessing.Ignore });
+            List<string>? currentRow = null;
+            while (reader.Read())
+            {
+                if (token.IsCancellationRequested) break;
+                if (reader.NodeType == XmlNodeType.Element && reader.LocalName == "Row")
+                {
+                    currentRow = new List<string>();
+                }
+                else if (reader.NodeType == XmlNodeType.Element && reader.LocalName == "Cell" && currentRow != null)
+                {
+                    string? indexAttr = reader.GetAttribute("Index", "urn:schemas-microsoft-com:office:spreadsheet") ?? reader.GetAttribute("ss:Index");
+                    if (int.TryParse(indexAttr, out int idx) && idx > currentRow.Count + 1)
+                    {
+                        while (currentRow.Count < idx - 1) currentRow.Add(string.Empty);
+                    }
+                    string cellText = string.Empty;
+                    if (!reader.IsEmptyElement)
+                    {
+                        using var sub = reader.ReadSubtree();
+                        while (sub.Read())
+                        {
+                            if (sub.NodeType == XmlNodeType.Element && sub.LocalName == "Data")
+                            {
+                                cellText = sub.ReadElementContentAsString().Trim();
+                            }
+                        }
+                    }
+                    currentRow.Add(cellText);
+                }
+                else if (reader.NodeType == XmlNodeType.EndElement && reader.LocalName == "Row" && currentRow != null)
+                {
+                    rows.Add(currentRow.ToArray());
+                    currentRow = null;
+                }
+            }
+            return rows;
+        }
+
+        private static List<string[]> ReadHtmlTableRows(string html, CancellationToken token)
+        {
+            var rows = new List<string[]>();
+            var trMatches = Regex.Matches(html, @"<tr\b[^>]*>(.*?)</tr>", RegexOptions.IgnoreCase | RegexOptions.Singleline);
+            foreach (Match tr in trMatches)
+            {
+                if (token.IsCancellationRequested) break;
+                var cells = new List<string>();
+                var tdMatches = Regex.Matches(tr.Groups[1].Value, @"<t[dh]\b[^>]*>(.*?)</t[dh]>", RegexOptions.IgnoreCase | RegexOptions.Singleline);
+                foreach (Match td in tdMatches)
+                {
+                    string text = Regex.Replace(td.Groups[1].Value, @"<[^>]+>", " ");
+                    text = WebUtility.HtmlDecode(text).Trim();
+                    cells.Add(text);
+                }
+                if (cells.Count > 0) rows.Add(cells.ToArray());
+            }
+            return rows;
         }
     }
 }

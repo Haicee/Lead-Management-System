@@ -193,67 +193,7 @@
                                 </StackPanel>
                             </Button>
 
-                            <!-- 3. Import Leads Button -->
-                            <Button Command="{Binding NavigateCommand}" 
-                                    CommandParameter="ImportLeads"
-                                    ToolTip="Import Leads (CSV / Excel Upload)">
-                                <Button.Style>
-                                    <Style TargetType="Button" BasedOn="{StaticResource SidebarNavButtonStyle}">
-                                        <Style.Triggers>
-                                            <DataTrigger Binding="{Binding CurrentView}" Value="ImportLeads">
-                                                <Setter Property="Tag" Value="Active" />
-                                            </DataTrigger>
-                                        </Style.Triggers>
-                                    </Style>
-                                </Button.Style>
-                                <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                                    <TextBlock Text="📥" FontSize="15" Width="26" TextAlignment="Center" VerticalAlignment="Center" />
-                                    <TextBlock Text="Import Leads" Margin="10,0,0,0" VerticalAlignment="Center">
-                                        <TextBlock.Style>
-                                            <Style TargetType="TextBlock">
-                                                <Setter Property="Visibility" Value="Visible" />
-                                                <Style.Triggers>
-                                                    <DataTrigger Binding="{Binding DataContext.IsSidebarCollapsed, RelativeSource={RelativeSource AncestorType=Window}}" Value="True">
-                                                        <Setter Property="Visibility" Value="Collapsed" />
-                                                    </DataTrigger>
-                                                </Style.Triggers>
-                                            </Style>
-                                        </TextBlock.Style>
-                                    </TextBlock>
-                                </StackPanel>
-                            </Button>
-
-                            <!-- 4. Import History Button -->
-                            <Button Command="{Binding NavigateCommand}" 
-                                    CommandParameter="ImportHistory"
-                                    ToolTip="Import History (Audit Trail &amp; Batches)">
-                                <Button.Style>
-                                    <Style TargetType="Button" BasedOn="{StaticResource SidebarNavButtonStyle}">
-                                        <Style.Triggers>
-                                            <DataTrigger Binding="{Binding CurrentView}" Value="ImportHistory">
-                                                <Setter Property="Tag" Value="Active" />
-                                            </DataTrigger>
-                                        </Style.Triggers>
-                                    </Style>
-                                </Button.Style>
-                                <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                                    <TextBlock Text="📜" FontSize="15" Width="26" TextAlignment="Center" VerticalAlignment="Center" />
-                                    <TextBlock Text="Import History" Margin="10,0,0,0" VerticalAlignment="Center">
-                                        <TextBlock.Style>
-                                            <Style TargetType="TextBlock">
-                                                <Setter Property="Visibility" Value="Visible" />
-                                                <Style.Triggers>
-                                                    <DataTrigger Binding="{Binding DataContext.IsSidebarCollapsed, RelativeSource={RelativeSource AncestorType=Window}}" Value="True">
-                                                        <Setter Property="Visibility" Value="Collapsed" />
-                                                    </DataTrigger>
-                                                </Style.Triggers>
-                                            </Style>
-                                        </TextBlock.Style>
-                                    </TextBlock>
-                                </StackPanel>
-                            </Button>
-
-                            <!-- 5. Manage Clients Button -->
+                            <!-- 3. Manage Clients Button -->
                             <Button Command="{Binding NavigateCommand}" 
                                     CommandParameter="ManageClients"
                                     ToolTip="Manage Clients (Add Clients &amp; Upload Lead Files)">
@@ -283,7 +223,7 @@
                                 </StackPanel>
                             </Button>
 
-                            <!-- 6. User Management Button -->
+                            <!-- 4. User Management Button -->
                             <Button Command="{Binding NavigateCommand}" 
                                     CommandParameter="UserManagement"
                                     ToolTip="User Management (Add &amp; Manage Accounts)">
@@ -313,25 +253,52 @@
                                 </StackPanel>
                             </Button>
 
-                            <!-- Subtle Divider -->
-                            <Rectangle Height="1" Fill="#1E293B" Margin="14,14" />
-
-                            <!-- 6. Settings Button -->
+                            <!-- 5. Import Leads Button -->
                             <Button Command="{Binding NavigateCommand}" 
-                                    CommandParameter="Settings"
-                                    ToolTip="System Settings &amp; Configuration">
+                                    CommandParameter="ImportLeads"
+                                    ToolTip="Import Leads (CSV / Excel Upload)">
                                 <Button.Style>
                                     <Style TargetType="Button" BasedOn="{StaticResource SidebarNavButtonStyle}">
                                         <Style.Triggers>
-                                            <DataTrigger Binding="{Binding CurrentView}" Value="Settings">
+                                            <DataTrigger Binding="{Binding CurrentView}" Value="ImportLeads">
                                                 <Setter Property="Tag" Value="Active" />
                                             </DataTrigger>
                                         </Style.Triggers>
                                     </Style>
                                 </Button.Style>
                                 <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                                    <TextBlock Text="⚙️" FontSize="15" Width="26" TextAlignment="Center" VerticalAlignment="Center" />
-                                    <TextBlock Text="Settings" Margin="10,0,0,0" VerticalAlignment="Center">
+                                    <TextBlock Text="📥" FontSize="15" Width="26" TextAlignment="Center" VerticalAlignment="Center" />
+                                    <TextBlock Text="Import Leads" Margin="10,0,0,0" VerticalAlignment="Center">
+                                        <TextBlock.Style>
+                                            <Style TargetType="TextBlock">
+                                                <Setter Property="Visibility" Value="Visible" />
+                                                <Style.Triggers>
+                                                    <DataTrigger Binding="{Binding DataContext.IsSidebarCollapsed, RelativeSource={RelativeSource AncestorType=Window}}" Value="True">
+                                                        <Setter Property="Visibility" Value="Collapsed" />
+                                                    </DataTrigger>
+                                                </Style.Triggers>
+                                            </Style>
+                                        </TextBlock.Style>
+                                    </TextBlock>
+                                </StackPanel>
+                            </Button>
+
+                            <!-- 6. Import History Button -->
+                            <Button Command="{Binding NavigateCommand}" 
+                                    CommandParameter="ImportHistory"
+                                    ToolTip="Import History (Audit Trail &amp; Batches)">
+                                <Button.Style>
+                                    <Style TargetType="Button" BasedOn="{StaticResource SidebarNavButtonStyle}">
+                                        <Style.Triggers>
+                                            <DataTrigger Binding="{Binding CurrentView}" Value="ImportHistory">
+                                                <Setter Property="Tag" Value="Active" />
+                                            </DataTrigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </Button.Style>
+                                <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                    <TextBlock Text="📜" FontSize="15" Width="26" TextAlignment="Center" VerticalAlignment="Center" />
+                                    <TextBlock Text="Import History" Margin="10,0,0,0" VerticalAlignment="Center">
                                         <TextBlock.Style>
                                             <Style TargetType="TextBlock">
                                                 <Setter Property="Visibility" Value="Visible" />

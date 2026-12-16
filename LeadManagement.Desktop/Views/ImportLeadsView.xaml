@@ -300,6 +300,63 @@
                           HorizontalScrollBarVisibility="Auto">
                     <DataGrid.Columns>
 
+                        <!-- Date -->
+                        <DataGridTextColumn Header="DATE"
+                                            Binding="{Binding CallDate}"
+                                            Width="95"
+                                            CanUserSort="True" />
+
+                        <!-- Call Disposition -->
+                        <DataGridTemplateColumn Header="DISPOSITION" Width="155" CanUserSort="True" SortMemberPath="CallDisposition">
+                            <DataGridTemplateColumn.CellTemplate>
+                                <DataTemplate>
+                                    <Border Background="{Binding DispositionInfo.BackgroundHex}"
+                                            BorderBrush="{Binding DispositionInfo.BorderHex}"
+                                            BorderThickness="1"
+                                            CornerRadius="6"
+                                            Padding="7,2"
+                                            HorizontalAlignment="Left"
+                                            VerticalAlignment="Center">
+                                        <Border.Style>
+                                            <Style TargetType="Border">
+                                                <Style.Triggers>
+                                                    <DataTrigger Binding="{Binding CallDisposition}" Value="">
+                                                        <Setter Property="Visibility" Value="Collapsed" />
+                                                    </DataTrigger>
+                                                    <DataTrigger Binding="{Binding CallDisposition}" Value="{x:Null}">
+                                                        <Setter Property="Visibility" Value="Collapsed" />
+                                                    </DataTrigger>
+                                                </Style.Triggers>
+                                            </Style>
+                                        </Border.Style>
+                                        <TextBlock Text="{Binding CallDisposition}"
+                                                   Foreground="{Binding DispositionInfo.ForegroundHex}"
+                                                   FontSize="11"
+                                                   FontWeight="SemiBold"
+                                                   TextTrimming="CharacterEllipsis" />
+                                    </Border>
+                                </DataTemplate>
+                            </DataGridTemplateColumn.CellTemplate>
+                        </DataGridTemplateColumn>
+
+                        <!-- Agent -->
+                        <DataGridTextColumn Header="AGENT"
+                                            Binding="{Binding AssignedAgent}"
+                                            Width="120"
+                                            CanUserSort="True" />
+
+                        <!-- Notes -->
+                        <DataGridTextColumn Header="NOTES"
+                                            Binding="{Binding Notes}"
+                                            Width="220"
+                                            CanUserSort="True" />
+
+                        <!-- # of Call -->
+                        <DataGridTextColumn Header="# OF CALL"
+                                            Binding="{Binding CallCount}"
+                                            Width="85"
+                                            CanUserSort="True" />
+
                         <!-- Column A: Business Name -->
                         <DataGridTemplateColumn Header="BUSINESS NAME" Width="220" CanUserSort="True" SortMemberPath="BusinessName">
                             <DataGridTemplateColumn.CellTemplate>
@@ -387,6 +444,12 @@
                         <DataGridTextColumn Header="CONTACT NAME" 
                                             Binding="{Binding ContactName}" 
                                             Width="180" 
+                                            CanUserSort="True" />
+
+                        <!-- Email -->
+                        <DataGridTextColumn Header="EMAIL"
+                                            Binding="{Binding Email}"
+                                            Width="180"
                                             CanUserSort="True" />
 
                         <!-- Column M: Website -->

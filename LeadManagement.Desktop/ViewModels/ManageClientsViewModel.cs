@@ -1954,11 +1954,11 @@ namespace LeadManagement.Desktop.ViewModels
             var lines   = LeadColumnMatcher.ReadAllLinesShared(path);
             if (lines.Length <= 1) return records;
 
-            var rawHeaders = SplitCsvLine(lines[0]).Select(h => h.Trim()).ToList();
-            var mapping = LeadColumnMatcher.MapColumns(rawHeaders);
+            var candidateRows = lines.Take(15).Select(SplitCsvLine).ToList();
+            var (headerIdx, mapping) = LeadColumnMatcher.DetectHeaderRow(candidateRows);
 
             int rowId = 1;
-            foreach (var line in lines.Skip(1))
+            foreach (var line in lines.Skip(headerIdx + 1))
             {
                 // Immediate cooperative cancellation check
                 if (ct.IsCancellationRequested)
@@ -2013,23 +2013,14 @@ namespace LeadManagement.Desktop.ViewModels
             if (ct.IsCancellationRequested) return null;
 
             var records = new List<LeadModel>();
-            using var workbook   = LeadColumnMatcher.OpenWorkbookShared(path);
-            var worksheet        = workbook.Worksheets.First();
-            var usedRange        = worksheet.RangeUsed();
-            if (usedRange == null) return records;
-
-            var rows = usedRange.RowsUsed().ToList();
+            var rows = LeadColumnMatcher.ReadExcelRows(path, ct);
+            if (ct.IsCancellationRequested) return null;
             if (rows.Count <= 1) return records;
 
-            var rawHeaders = rows[0].Cells()
-                .Select(c => (c.IsEmpty() ? string.Empty : c.GetFormattedString()).Trim())
-                .ToList();
-
-            var mapping = LeadColumnMatcher.MapColumns(rawHeaders);
-            int colCount = rawHeaders.Count;
+            var (headerIdx, mapping) = LeadColumnMatcher.DetectHeaderRow(rows);
             int rowId = 1;
 
-            foreach (var row in rows.Skip(1))
+            foreach (var parts in rows.Skip(headerIdx + 1))
             {
                 // Immediate cooperative cancellation check
                 if (ct.IsCancellationRequested)
@@ -2038,16 +2029,6 @@ namespace LeadManagement.Desktop.ViewModels
                     return null;
                 }
 
-                var parts = Enumerable.Range(1, colCount).Select(col =>
-                {
-                    var cell = row.Cell(col);
-                    if (cell.IsEmpty()) return string.Empty;
-                    var val = cell.GetFormattedString().Trim();
-                    if (string.IsNullOrEmpty(val) && cell.HasHyperlink)
-                        val = cell.GetHyperlink().ExternalAddress?.ToString()?.Trim() ?? string.Empty;
-                    return val;
-                }).ToArray();
-
                 if (parts.All(string.IsNullOrWhiteSpace)) continue;
 
                 var lead = LeadColumnMatcher.BuildLead(parts, mapping, rowId++, "New Lead");
@@ -2055,24 +2036,6 @@ namespace LeadManagement.Desktop.ViewModels
                     lead.BusinessName.Equals("business", StringComparison.OrdinalIgnoreCase))
                 {
                     continue; // Skip repeated header row
-                }
-
-                if (mapping.CallDateIndex >= 0 && mapping.CallDateIndex < parts.Length)
-                    lead.CallDate = parts[mapping.CallDateIndex].Trim();
-                if (mapping.CallDispositionIndex >= 0 && mapping.CallDispositionIndex < parts.Length)
-                    lead.CallDisposition = parts[mapping.CallDispositionIndex].Trim();
-                if (mapping.AssignedAgentIndex >= 0 && mapping.AssignedAgentIndex < parts.Length)
-                    lead.AssignedAgent = parts[mapping.AssignedAgentIndex].Trim();
-                if (mapping.NotesIndex >= 0 && mapping.NotesIndex < parts.Length)
-                    lead.Notes = parts[mapping.NotesIndex].Trim();
-                if (mapping.CallCountIndex >= 0 && mapping.CallCountIndex < parts.Length)
-                {
-                    var rawCalls = parts[mapping.CallCountIndex].Trim();
-                    lead.CallCount = int.TryParse(rawCalls, out var cc) && cc >= 0 ? cc : 0;
-                }
-                else
-                {
-                    lead.CallCount = 0;
                 }
 
                 records.Add(lead);
