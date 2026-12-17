@@ -308,10 +308,7 @@
                             <StackPanel Grid.Column="0">
                                 <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
                                     <TextBlock Text="My Assigned Clients" FontSize="26" FontWeight="Bold" Foreground="{StaticResource TextPrimaryBrush}"/>
-                                    <Border Background="#EFF6FF" CornerRadius="10" Padding="10,3" Margin="12,0,0,0" VerticalAlignment="Center">
-                                        <TextBlock Text="{Binding UserDashboard.AssignedClients.Count, StringFormat={}{0} clients}"
-                                                   FontSize="12" FontWeight="SemiBold" Foreground="#2563EB"/>
-                                    </Border>
+                                     
                                 </StackPanel>
                                 <TextBlock Text="View lead files, preview client data, and dial leads assigned to you by administrators."
                                            FontSize="13" Foreground="{StaticResource TextSecondaryBrush}" Margin="0,4,0,0"/>
@@ -569,19 +566,7 @@
                                 <ColumnDefinition Width="*"/>
                                 <ColumnDefinition Width="Auto"/>
                             </Grid.ColumnDefinitions>
-
-                            
-
-                            <!-- Quick Total Leads Chip -->
-                            <StackPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center">
-                                <Border Background="White" BorderBrush="{StaticResource BorderBrush}" BorderThickness="1" CornerRadius="8" Padding="12,6">
-                                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                                        <TextBlock Text="📊 Total Leads: " FontSize="12" Foreground="{StaticResource TextSecondaryBrush}"/>
-                                        <TextBlock Text="{Binding UserDashboard.FilteredPreviewLeads.Count, Mode=OneWay, StringFormat={}{0:N0}}"
-                                                   FontSize="12" FontWeight="Bold" Foreground="{StaticResource TextPrimaryBrush}"/>
-                                    </StackPanel>
-                                </Border>
-                            </StackPanel>
+ 
 
                             <!-- Instant Search Box -->
                             <Grid Grid.Column="1" MaxWidth="780" HorizontalAlignment="Right" VerticalAlignment="Center">
@@ -646,8 +631,10 @@
                                   AlternationCount="2"
                                   RowHeight="40"
                                   EnableRowVirtualization="True"
+                                  EnableColumnVirtualization="True"
                                   VirtualizingPanel.IsVirtualizing="True"
-                                  VirtualizingPanel.VirtualizationMode="Standard"
+                                  VirtualizingPanel.VirtualizationMode="Recycling"
+                                  ScrollViewer.CanContentScroll="True"
                                   VerticalScrollBarVisibility="Auto"
                                   HorizontalScrollBarVisibility="Auto"
                                   Visibility="{Binding UserDashboard.IsLoadingPreview, Converter={StaticResource InverseBoolToVisibilityConverter}}">
@@ -841,13 +828,14 @@
                                                           Fill="White" Stretch="Uniform" Width="12" Height="12"/>
                                                 </Button>
 
-                                                <!-- Cell Number (Read-only selectable text) -->
-                                                <TextBox Grid.Column="1"
-                                                         Text="{Binding CellNumber, Mode=OneWay}"
-                                                         Style="{StaticResource SelectableTextStyle}"
-                                                         FontSize="12"
-                                                         VerticalAlignment="Center"
-                                                         ToolTip="{Binding CellNumber}"/>
+                                                <!-- Cell Number (Lightweight TextBlock) -->
+                                                <TextBlock Grid.Column="1"
+                                                           Text="{Binding CellNumber}"
+                                                           FontSize="12"
+                                                           Foreground="#0F172A"
+                                                           TextTrimming="CharacterEllipsis"
+                                                           VerticalAlignment="Center"
+                                                           ToolTip="{Binding CellNumber}"/>
                                             </Grid>
                                         </DataTemplate>
                                     </DataGridTemplateColumn.CellTemplate>
@@ -857,11 +845,13 @@
                                 <DataGridTemplateColumn Header="BUSINESS NAME" Width="220" CanUserSort="True" SortMemberPath="BusinessName">
                                     <DataGridTemplateColumn.CellTemplate>
                                         <DataTemplate>
-                                            <TextBox Text="{Binding BusinessName, Mode=OneWay}"
-                                                     Style="{StaticResource SelectableTextStyle}"
-                                                     FontWeight="SemiBold"
-                                                     VerticalAlignment="Center"
-                                                     ToolTip="{Binding BusinessName}"/>
+                                            <TextBlock Text="{Binding BusinessName}"
+                                                       FontSize="12.5"
+                                                       FontWeight="SemiBold"
+                                                       Foreground="#0F172A"
+                                                       TextTrimming="CharacterEllipsis"
+                                                       VerticalAlignment="Center"
+                                                       ToolTip="{Binding BusinessName}"/>
                                         </DataTemplate>
                                     </DataGridTemplateColumn.CellTemplate>
                                 </DataGridTemplateColumn>
@@ -873,10 +863,12 @@
                                 <DataGridTemplateColumn Header="CONTACT NAME" Width="170" CanUserSort="True" SortMemberPath="ContactName">
                                     <DataGridTemplateColumn.CellTemplate>
                                         <DataTemplate>
-                                            <TextBox Text="{Binding ContactName, Mode=OneWay}"
-                                                     Style="{StaticResource SelectableTextStyle}"
-                                                     VerticalAlignment="Center"
-                                                     ToolTip="{Binding ContactName}"/>
+                                            <TextBlock Text="{Binding ContactName}"
+                                                       FontSize="12.5"
+                                                       Foreground="#0F172A"
+                                                       TextTrimming="CharacterEllipsis"
+                                                       VerticalAlignment="Center"
+                                                       ToolTip="{Binding ContactName}"/>
                                         </DataTemplate>
                                     </DataGridTemplateColumn.CellTemplate>
                                 </DataGridTemplateColumn>
@@ -926,7 +918,75 @@
                         </DataGrid>
                     </Grid>
 
-                     
+                    <!-- ROW 3: PAGINATION BAR & LEADS LIMITER (100 / 200 / 500) -->
+                    <Border Grid.Row="3"
+                            Background="#F8FAFC"
+                            BorderBrush="{StaticResource BorderBrush}"
+                            BorderThickness="0,1,0,0"
+                            Padding="24,10"
+                            Visibility="{Binding UserDashboard.IsPreviewClientPaged, Converter={StaticResource BooleanToVisibilityConverter}}">
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+
+                            <!-- Left: Summary + Limiter selector -->
+                            <StackPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center">
+                                <TextBlock Text="{Binding UserDashboard.PreviewPaginationSummary}"
+                                           FontSize="12.5"
+                                           FontWeight="SemiBold"
+                                           Foreground="{StaticResource TextPrimaryBrush}"
+                                           VerticalAlignment="Center" />
+
+                                <StackPanel Orientation="Horizontal" Margin="24,0,0,0" VerticalAlignment="Center">
+                                    <TextBlock Text="Leads per page:"
+                                               FontSize="12.5"
+                                               Foreground="{StaticResource TextSecondaryBrush}"
+                                               VerticalAlignment="Center"
+                                               Margin="0,0,8,0" />
+                                    <ComboBox ItemsSource="{Binding UserDashboard.PreviewPageSizeOptions}"
+                                              SelectedItem="{Binding UserDashboard.PreviewPageSize, Mode=TwoWay}"
+                                              Style="{StaticResource ModernComboBoxStyle}"
+                                              Width="85"
+                                              Height="32"
+                                              FontSize="12" />
+                                </StackPanel>
+                            </StackPanel>
+
+                            <!-- Right: Pagination navigation -->
+                            <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+                                <Button Content="⏮ First"
+                                        Command="{Binding UserDashboard.PreviewFirstPageCommand}"
+                                        IsEnabled="{Binding UserDashboard.HasPreviewPreviousPage}"
+                                        Style="{StaticResource SecondaryButtonStyle}"
+                                        Padding="10,6" FontSize="12" Margin="0,0,6,0"
+                                        ToolTip="Go to first page" />
+                                <Button Content="◀ Prev"
+                                        Command="{Binding UserDashboard.PreviewPreviousPageCommand}"
+                                        IsEnabled="{Binding UserDashboard.HasPreviewPreviousPage}"
+                                        Style="{StaticResource SecondaryButtonStyle}"
+                                        Padding="12,6" FontSize="12" Margin="0,0,10,0"
+                                        ToolTip="Go to previous page" />
+                                <Border Background="White" BorderBrush="#CBD5E1" BorderThickness="1" CornerRadius="6" Padding="14,5" Margin="0,0,10,0" VerticalAlignment="Center">
+                                    <TextBlock Text="{Binding UserDashboard.PreviewPageNumberText}"
+                                               FontSize="12.5" FontWeight="SemiBold" Foreground="{StaticResource TextPrimaryBrush}" />
+                                </Border>
+                                <Button Content="Next ▶"
+                                        Command="{Binding UserDashboard.PreviewNextPageCommand}"
+                                        IsEnabled="{Binding UserDashboard.HasPreviewNextPage}"
+                                        Style="{StaticResource PrimaryButtonStyle}"
+                                        Padding="14,6" FontSize="12" Margin="0,0,6,0"
+                                        ToolTip="Go to next page" />
+                                <Button Content="Last ⏭"
+                                        Command="{Binding UserDashboard.PreviewLastPageCommand}"
+                                        IsEnabled="{Binding UserDashboard.HasPreviewNextPage}"
+                                        Style="{StaticResource SecondaryButtonStyle}"
+                                        Padding="10,6" FontSize="12"
+                                        ToolTip="Go to last page" />
+                            </StackPanel>
+                        </Grid>
+                    </Border>
                 </Grid>
             </Grid>
         </Grid>

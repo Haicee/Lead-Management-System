@@ -132,7 +132,8 @@ namespace LeadManagement.Desktop.Controls
                     item.PropertyChanged += ctrl.Item_PropertyChanged;
             }
 
-            ctrl.ApplySearch();
+            if (ctrl.IsDropdownOpen)
+                ctrl.ApplySearch();
             ctrl.RefreshSummary();
         }
 
@@ -143,15 +144,27 @@ namespace LeadManagement.Desktop.Controls
 
         private void Items_CollectionChanged(object? sender, NotifyCollectionChangedEventArgs e)
         {
-            if (e.OldItems != null)
-                foreach (FilterItem item in e.OldItems)
+            if (e.Action == NotifyCollectionChangedAction.Reset && ItemsSource != null)
+            {
+                foreach (var item in ItemsSource)
+                {
                     item.PropertyChanged -= Item_PropertyChanged;
-
-            if (e.NewItems != null)
-                foreach (FilterItem item in e.NewItems)
                     item.PropertyChanged += Item_PropertyChanged;
+                }
+            }
+            else
+            {
+                if (e.OldItems != null)
+                    foreach (FilterItem item in e.OldItems)
+                        item.PropertyChanged -= Item_PropertyChanged;
 
-            ApplySearch();
+                if (e.NewItems != null)
+                    foreach (FilterItem item in e.NewItems)
+                        item.PropertyChanged += Item_PropertyChanged;
+            }
+
+            if (IsDropdownOpen)
+                ApplySearch();
             RefreshSummary();
         }
 

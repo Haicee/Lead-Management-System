@@ -879,6 +879,36 @@ namespace LeadManagement.Desktop.Services
             catch (Exception ex) { return (false, $"Error fetching client leads: {ex.Message}", null); }
         }
 
+        /// <summary>
+        /// Retrieves a paginated and optionally search-filtered slice of leads for a client
+        /// via GET /clients/{clientId}/leads?limit=...&offset=...&search=...
+        /// </summary>
+        public async Task<(bool Success, string Message, ClientLeadsData? Data)> GetClientLeadsPagedAsync(
+            int clientId,
+            int limit,
+            int offset,
+            string? search = null,
+            System.Threading.CancellationToken cancellationToken = default)
+        {
+            try
+            {
+                var url = $"clients/{clientId}/leads?limit={limit}&offset={offset}";
+                if (!string.IsNullOrWhiteSpace(search))
+                {
+                    url += $"&search={Uri.EscapeDataString(search.Trim())}";
+                }
+
+                var response = await _httpClient.GetAsync(url, cancellationToken);
+                var responseBody = await response.Content.ReadAsStringAsync(cancellationToken);
+                var result = JsonSerializer.Deserialize<ApiResponse<ClientLeadsData>>(responseBody);
+                if (result == null) return (false, "Unable to parse server response.", null);
+                return (result.Success, result.Message, result.Data);
+            }
+            catch (OperationCanceledException) { return (false, "Query cancelled.", null); }
+            catch (HttpRequestException) { return (false, "Cannot connect to server. Please ensure XAMPP Apache & MySQL are running.", null); }
+            catch (Exception ex) { return (false, $"Error fetching client leads: {ex.Message}", null); }
+        }
+
         /// <summary>Retrieves leads for a specific assigned client list via GET /clients/lists/{listId}/leads.</summary>
         public async Task<(bool Success, string Message, ClientListLeadsData? Data)> GetClientListLeadsAsync(
             int listId,

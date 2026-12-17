@@ -1,8 +1,53 @@
+using System.Collections.Generic;
+using System.Collections.ObjectModel;
+using System.Collections.Specialized;
 using System.ComponentModel;
 using System.Runtime.CompilerServices;
 
 namespace LeadManagement.Desktop.Models
 {
+    /// <summary>
+    /// ObservableCollection supporting single-notification batch replacement so
+    /// populating thousands of filter items does not trigger O(N^2) UI updates.
+    /// </summary>
+    public class RangeObservableCollection<T> : ObservableCollection<T>
+    {
+        private bool _suppressNotifications;
+
+        public void ReplaceAll(IEnumerable<T> items)
+        {
+            _suppressNotifications = true;
+            try
+            {
+                Items.Clear();
+                foreach (var item in items)
+                {
+                    Items.Add(item);
+                }
+            }
+            finally
+            {
+                _suppressNotifications = false;
+            }
+
+            OnPropertyChanged(new PropertyChangedEventArgs("Count"));
+            OnPropertyChanged(new PropertyChangedEventArgs("Item[]"));
+            OnCollectionChanged(new NotifyCollectionChangedEventArgs(NotifyCollectionChangedAction.Reset));
+        }
+
+        protected override void OnCollectionChanged(NotifyCollectionChangedEventArgs e)
+        {
+            if (!_suppressNotifications)
+                base.OnCollectionChanged(e);
+        }
+
+        protected override void OnPropertyChanged(PropertyChangedEventArgs e)
+        {
+            if (!_suppressNotifications)
+                base.OnPropertyChanged(e);
+        }
+    }
+
     /// <summary>
     /// Represents a single selectable option in a multi-select filter dropdown.
     /// Implements INotifyPropertyChanged so the UI reflects checkbox state changes in real-time.

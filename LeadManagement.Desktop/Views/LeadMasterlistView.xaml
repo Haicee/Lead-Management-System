@@ -319,9 +319,12 @@
                 <DataGrid ItemsSource="{Binding FilteredLeads}"     
                           SelectedItem="{Binding SelectedLead, Mode=TwoWay}"
                           Style="{StaticResource ModernDataGridStyle}"
+                          RowHeight="42"
                           EnableRowVirtualization="True"
+                          EnableColumnVirtualization="True"
                           VirtualizingPanel.IsVirtualizing="True"
                           VirtualizingPanel.VirtualizationMode="Recycling"
+                          ScrollViewer.CanContentScroll="True"
                           GridLinesVisibility="None"
                           ClipboardCopyMode="ExcludeHeader"
                           VerticalScrollBarVisibility="Auto"
@@ -381,13 +384,14 @@
                                               Fill="White" Stretch="Uniform" Width="12" Height="12"/>
                                     </Button>
 
-                                    <!-- Cell Number (Read-only selectable text) -->
-                                    <TextBox Grid.Column="1"
-                                             Text="{Binding CellNumber, Mode=OneWay}"
-                                             Style="{StaticResource SelectableTextStyle}"
-                                             FontSize="12"
-                                             VerticalAlignment="Center"
-                                             ToolTip="{Binding CellNumber}"/>
+                                    <!-- Cell Number (Lightweight TextBlock) -->
+                                    <TextBlock Grid.Column="1"
+                                               Text="{Binding CellNumber}"
+                                               FontSize="12"
+                                               Foreground="#0F172A"
+                                               TextTrimming="CharacterEllipsis"
+                                               VerticalAlignment="Center"
+                                               ToolTip="{Binding CellNumber}"/>
                                 </Grid>
                             </DataTemplate>
                         </DataGridTemplateColumn.CellTemplate>
@@ -431,146 +435,62 @@
                     <DataGridTemplateColumn Header="BUSINESS NAME" Width="220" CanUserSort="True" SortMemberPath="BusinessName">
                         <DataGridTemplateColumn.CellTemplate>
                             <DataTemplate>
-                                <TextBox Text="{Binding BusinessName, Mode=OneWay}" 
-                                         Style="{StaticResource SelectableTextStyle}"
-                                         FontWeight="SemiBold" 
-                                         VerticalAlignment="Center" />
+                                <TextBlock Text="{Binding BusinessName}"
+                                           FontSize="12.5"
+                                           FontWeight="SemiBold"
+                                           Foreground="#0F172A"
+                                           TextTrimming="CharacterEllipsis"
+                                           VerticalAlignment="Center"
+                                           ToolTip="{Binding BusinessName}"/>
                             </DataTemplate>
                         </DataGridTemplateColumn.CellTemplate>
                     </DataGridTemplateColumn>
 
                     <!-- Column B: Address -->
-                    <DataGridTemplateColumn Header="ADDRESS" Width="190" CanUserSort="True" SortMemberPath="Address">
-                        <DataGridTemplateColumn.CellTemplate>
-                            <DataTemplate>
-                                <TextBox Text="{Binding Address, Mode=OneWay}" 
-                                         Style="{StaticResource SelectableTextStyle}" 
-                                         VerticalAlignment="Center" />
-                            </DataTemplate>
-                        </DataGridTemplateColumn.CellTemplate>
-                    </DataGridTemplateColumn>
+                    <DataGridTextColumn Header="ADDRESS" Binding="{Binding Address}" Width="190" IsReadOnly="True"/>
 
                     <!-- Column C: City -->
-                    <DataGridTemplateColumn Header="CITY" Width="125" CanUserSort="True" SortMemberPath="City">
-                        <DataGridTemplateColumn.CellTemplate>
-                            <DataTemplate>
-                                <TextBox Text="{Binding City, Mode=OneWay}" 
-                                         Style="{StaticResource SelectableTextStyle}" 
-                                         VerticalAlignment="Center" />
-                            </DataTemplate>
-                        </DataGridTemplateColumn.CellTemplate>
-                    </DataGridTemplateColumn>
+                    <DataGridTextColumn Header="CITY" Binding="{Binding City}" Width="125" IsReadOnly="True"/>
 
                     <!-- Column D: County -->
-                    <DataGridTemplateColumn Header="COUNTY" Width="125" CanUserSort="True" SortMemberPath="County">
-                        <DataGridTemplateColumn.CellTemplate>
-                            <DataTemplate>
-                                <TextBox Text="{Binding County, Mode=OneWay}" 
-                                         Style="{StaticResource SelectableTextStyle}" 
-                                         VerticalAlignment="Center" />
-                            </DataTemplate>
-                        </DataGridTemplateColumn.CellTemplate>
-                    </DataGridTemplateColumn>
+                    <DataGridTextColumn Header="COUNTY" Binding="{Binding County}" Width="125" IsReadOnly="True"/>
 
                     <!-- Column E: State -->
-                    <DataGridTemplateColumn Header="STATE" Width="75" CanUserSort="True" SortMemberPath="State">
-                        <DataGridTemplateColumn.CellTemplate>
-                            <DataTemplate>
-                                <TextBox Text="{Binding State, Mode=OneWay}" 
-                                         Style="{StaticResource SelectableTextStyle}" 
-                                         VerticalAlignment="Center" />
-                            </DataTemplate>
-                        </DataGridTemplateColumn.CellTemplate>
-                    </DataGridTemplateColumn>
+                    <DataGridTextColumn Header="STATE" Binding="{Binding State}" Width="75" IsReadOnly="True"/>
 
                     <!-- Column F: Zip Code -->
-                    <DataGridTemplateColumn Header="ZIP CODE" Width="95" CanUserSort="True" SortMemberPath="ZipCode">
-                        <DataGridTemplateColumn.CellTemplate>
-                            <DataTemplate>
-                                <TextBox Text="{Binding ZipCode, Mode=OneWay}" 
-                                         Style="{StaticResource SelectableTextStyle}" 
-                                         VerticalAlignment="Center" />
-                            </DataTemplate>
-                        </DataGridTemplateColumn.CellTemplate>
-                    </DataGridTemplateColumn>
+                    <DataGridTextColumn Header="ZIP CODE" Binding="{Binding ZipCode}" Width="95" IsReadOnly="True"/>
 
                     <!-- Column G: Email -->
-                    <DataGridTemplateColumn Header="EMAIL" Width="170" CanUserSort="True" SortMemberPath="Email">
-                        <DataGridTemplateColumn.CellTemplate>
-                            <DataTemplate>
-                                <TextBox Text="{Binding Email, Mode=TwoWay, UpdateSourceTrigger=LostFocus}" 
-                                         Style="{StaticResource SelectableTextStyle}" 
-                                         VerticalAlignment="Center" />
-                            </DataTemplate>
-                        </DataGridTemplateColumn.CellTemplate>
-                    </DataGridTemplateColumn>
+                    <DataGridTextColumn Header="EMAIL" Binding="{Binding Email}" Width="170" IsReadOnly="True"/>
 
                     <!-- Column H: FAX -->
-                    <DataGridTemplateColumn Header="FAX" Width="110" CanUserSort="True" SortMemberPath="Fax">
-                        <DataGridTemplateColumn.CellTemplate>
-                            <DataTemplate>
-                                <TextBox Text="{Binding Fax, Mode=OneWay}" 
-                                         Style="{StaticResource SelectableTextStyle}" 
-                                         VerticalAlignment="Center" />
-                            </DataTemplate>
-                        </DataGridTemplateColumn.CellTemplate>
-                    </DataGridTemplateColumn>
+                    <DataGridTextColumn Header="FAX" Binding="{Binding Fax}" Width="110" IsReadOnly="True"/>
 
                     <!-- Column I: Annual Sales -->
-                    <DataGridTemplateColumn Header="ANNUAL SALES" Width="145" CanUserSort="True" SortMemberPath="AnnualSales">
-                        <DataGridTemplateColumn.CellTemplate>
-                            <DataTemplate>
-                                <TextBox Text="{Binding AnnualSales, Mode=OneWay}" 
-                                         Style="{StaticResource SelectableTextStyle}" 
-                                         VerticalAlignment="Center" />
-                            </DataTemplate>
-                        </DataGridTemplateColumn.CellTemplate>
-                    </DataGridTemplateColumn>
+                    <DataGridTextColumn Header="ANNUAL SALES" Binding="{Binding AnnualSales}" Width="145" IsReadOnly="True"/>
 
                     <!-- Column J: Number Of Employee -->
-                    <DataGridTemplateColumn Header="NUMBER OF EMPLOYEE" Width="165" CanUserSort="True" SortMemberPath="NumberOfEmployees">
-                        <DataGridTemplateColumn.CellTemplate>
-                            <DataTemplate>
-                                <TextBox Text="{Binding NumberOfEmployees, Mode=OneWay}" 
-                                         Style="{StaticResource SelectableTextStyle}" 
-                                         VerticalAlignment="Center" />
-                            </DataTemplate>
-                        </DataGridTemplateColumn.CellTemplate>
-                    </DataGridTemplateColumn>
+                    <DataGridTextColumn Header="NUMBER OF EMPLOYEE" Binding="{Binding NumberOfEmployees}" Width="165" IsReadOnly="True"/>
 
                     <!-- Column K: Title -->
-                    <DataGridTemplateColumn Header="TITLE" Width="150" CanUserSort="True" SortMemberPath="Title">
-                        <DataGridTemplateColumn.CellTemplate>
-                            <DataTemplate>
-                                <TextBox Text="{Binding Title, Mode=OneWay}" 
-                                         Style="{StaticResource SelectableTextStyle}" 
-                                         VerticalAlignment="Center" />
-                            </DataTemplate>
-                        </DataGridTemplateColumn.CellTemplate>
-                    </DataGridTemplateColumn>
+                    <DataGridTextColumn Header="TITLE" Binding="{Binding Title}" Width="150" IsReadOnly="True"/>
 
                     <!-- Column L: Contact Name -->
-                    <DataGridTemplateColumn Header="CONTACT NAME" Width="180" CanUserSort="True" SortMemberPath="ContactName">
-                        <DataGridTemplateColumn.CellTemplate>
-                            <DataTemplate>
-                                <TextBox Text="{Binding ContactName, Mode=OneWay}" 
-                                         Style="{StaticResource SelectableTextStyle}" 
-                                         VerticalAlignment="Center" />
-                            </DataTemplate>
-                        </DataGridTemplateColumn.CellTemplate>
-                    </DataGridTemplateColumn>
+                    <DataGridTextColumn Header="CONTACT NAME" Binding="{Binding ContactName}" Width="180" IsReadOnly="True"/>
 
                     <!-- Column M: Website -->
                     <DataGridTemplateColumn Header="WEBSITE" Width="160" CanUserSort="True" SortMemberPath="Website">
                         <DataGridTemplateColumn.CellTemplate>
                             <DataTemplate>
                                 <Grid VerticalAlignment="Center">
-                                    <TextBox x:Name="LinkBlock"
-                                             Text="{Binding Website, Mode=OneWay}"
-                                             Style="{StaticResource SelectableTextStyle}"
-                                             Foreground="#2563EB"
-                                             FontSize="12"
-                                             VerticalAlignment="Center" />
+                                    <TextBlock x:Name="LinkBlock"
+                                               Text="{Binding Website}"
+                                               Foreground="#2563EB"
+                                               FontSize="12"
+                                               TextTrimming="CharacterEllipsis"
+                                               VerticalAlignment="Center"
+                                               ToolTip="{Binding Website}"/>
                                     <TextBlock x:Name="DashBlock" Text="—" Foreground="#94A3B8" FontSize="12" Visibility="Collapsed" />
                                 </Grid>
                                 <DataTemplate.Triggers>
@@ -588,48 +508,16 @@
                     </DataGridTemplateColumn>
 
                     <!-- Column N: SIC Code -->
-                    <DataGridTemplateColumn Header="SIC CODE" Width="110" CanUserSort="True" SortMemberPath="SicCode">
-                        <DataGridTemplateColumn.CellTemplate>
-                            <DataTemplate>
-                                <TextBox Text="{Binding SicCode, Mode=OneWay}" 
-                                         Style="{StaticResource SelectableTextStyle}" 
-                                         VerticalAlignment="Center" />
-                            </DataTemplate>
-                        </DataGridTemplateColumn.CellTemplate>
-                    </DataGridTemplateColumn>
+                    <DataGridTextColumn Header="SIC CODE" Binding="{Binding SicCode}" Width="110" IsReadOnly="True"/>
 
                     <!-- Column O: SIC Description -->
-                    <DataGridTemplateColumn Header="SIC DESCRIPTION" Width="200" CanUserSort="True" SortMemberPath="SicDescription">
-                        <DataGridTemplateColumn.CellTemplate>
-                            <DataTemplate>
-                                <TextBox Text="{Binding SicDescription, Mode=OneWay}" 
-                                         Style="{StaticResource SelectableTextStyle}" 
-                                         VerticalAlignment="Center" />
-                            </DataTemplate>
-                        </DataGridTemplateColumn.CellTemplate>
-                    </DataGridTemplateColumn>
+                    <DataGridTextColumn Header="SIC DESCRIPTION" Binding="{Binding SicDescription}" Width="200" IsReadOnly="True"/>
 
                     <!-- Column P: NAICS Code -->
-                    <DataGridTemplateColumn Header="NAICS CODE" Width="110" CanUserSort="True" SortMemberPath="NaicsCode">
-                        <DataGridTemplateColumn.CellTemplate>
-                            <DataTemplate>
-                                <TextBox Text="{Binding NaicsCode, Mode=OneWay}" 
-                                         Style="{StaticResource SelectableTextStyle}" 
-                                         VerticalAlignment="Center" />
-                            </DataTemplate>
-                        </DataGridTemplateColumn.CellTemplate>
-                    </DataGridTemplateColumn>
+                    <DataGridTextColumn Header="NAICS CODE" Binding="{Binding NaicsCode}" Width="110" IsReadOnly="True"/>
 
                     <!-- Column Q: NAICS Description -->
-                    <DataGridTemplateColumn Header="NAICS DESCRIPTION" Width="220" CanUserSort="True" SortMemberPath="NaicsDescription">
-                        <DataGridTemplateColumn.CellTemplate>
-                            <DataTemplate>
-                                <TextBox Text="{Binding NaicsDescription, Mode=OneWay}" 
-                                         Style="{StaticResource SelectableTextStyle}" 
-                                         VerticalAlignment="Center" />
-                            </DataTemplate>
-                        </DataGridTemplateColumn.CellTemplate>
-                    </DataGridTemplateColumn>
+                    <DataGridTextColumn Header="NAICS DESCRIPTION" Binding="{Binding NaicsDescription}" Width="220" IsReadOnly="True"/>
 
                 </DataGrid.Columns>
             </DataGrid>

@@ -495,16 +495,15 @@ class LeadController
         $totalAllStmt = $this->db->query("SELECT COUNT(*) FROM `leads`");
         $totalAll = (int) $totalAllStmt->fetchColumn();
 
-        // Total leads matching current filters
-        $countSql = "
-            SELECT COUNT(*) 
-            FROM `leads` l 
-            LEFT JOIN `clients` c ON l.client_id = c.id 
-            {$whereClause}
-        ";
-        $countStmt = $this->db->prepare($countSql);
-        $countStmt->execute($params);
-        $filteredTotal = (int) $countStmt->fetchColumn();
+        // Total leads matching current filters (skip redundant second full-table count when unfiltered)
+        if ($whereClause === '') {
+            $filteredTotal = $totalAll;
+        } else {
+            $countSql = "SELECT COUNT(*) FROM `leads` l {$whereClause}";
+            $countStmt = $this->db->prepare($countSql);
+            $countStmt->execute($params);
+            $filteredTotal = (int) $countStmt->fetchColumn();
+        }
 
         // Data rows with Client Full Name joined
         $limitClause = $limit > 0 ? "LIMIT {$limit} OFFSET {$offset}" : "";

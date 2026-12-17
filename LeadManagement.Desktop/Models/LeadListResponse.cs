@@ -50,6 +50,15 @@ namespace LeadManagement.Desktop.Models
         [JsonPropertyName("total")]
         public int Total { get; set; }
 
+        [JsonPropertyName("filtered_total")]
+        public int FilteredTotal { get; set; }
+
+        [JsonPropertyName("limit")]
+        public int Limit { get; set; }
+
+        [JsonPropertyName("offset")]
+        public int Offset { get; set; }
+
         [JsonPropertyName("leads")]
         public List<LeadModel> Leads { get; set; } = new();
     }
@@ -67,6 +76,15 @@ namespace LeadManagement.Desktop.Models
 
         [JsonPropertyName("total")]
         public int Total { get; set; }
+
+        [JsonPropertyName("filtered_total")]
+        public int FilteredTotal { get; set; }
+
+        [JsonPropertyName("limit")]
+        public int Limit { get; set; }
+
+        [JsonPropertyName("offset")]
+        public int Offset { get; set; }
 
         [JsonPropertyName("leads")]
         public List<LeadModel> Leads { get; set; } = new();
@@ -94,6 +112,15 @@ namespace LeadManagement.Desktop.Models
 
         [JsonPropertyName("total")]
         public int Total { get; set; }
+
+        [JsonPropertyName("filtered_total")]
+        public int FilteredTotal { get; set; }
+
+        [JsonPropertyName("limit")]
+        public int Limit { get; set; }
+
+        [JsonPropertyName("offset")]
+        public int Offset { get; set; }
 
         [JsonPropertyName("leads")]
         public List<LeadModel> Leads { get; set; } = new();

@@ -23,7 +23,7 @@ namespace LeadManagement.Desktop.ViewModels
 
         private int _totalCount = 0;
         private int _filteredCount = 0;
-        private int _pageSize = 1000;
+        private int _pageSize = 200;
         private int _currentPage = 1;
         private string _sortBy = "id";
         private string _sortDirection = "ASC";
@@ -199,20 +199,20 @@ namespace LeadManagement.Desktop.ViewModels
 
         // ─── Multi-Select Filter Collections (ObservableCollection<FilterItem>) ───
 
-        public ObservableCollection<FilterItem> ClientItems { get; } = new();
-        public ObservableCollection<FilterItem> AgentFilterItems { get; } = new();
+        public ObservableCollection<FilterItem> ClientItems { get; } = new RangeObservableCollection<FilterItem>();
+        public ObservableCollection<FilterItem> AgentFilterItems { get; } = new RangeObservableCollection<FilterItem>();
         public ObservableCollection<ClientModel> AvailableClients { get; } = new();
         public ObservableCollection<string> AllAgentOptions { get; } = new() { "" };
-        public ObservableCollection<FilterItem> CityItems { get; } = new();
-        public ObservableCollection<FilterItem> CountyItems { get; } = new();
-        public ObservableCollection<FilterItem> StateItems { get; } = new();
-        public ObservableCollection<FilterItem> SicCodeItems { get; } = new();
-        public ObservableCollection<FilterItem> SicDescItems { get; } = new();
+        public ObservableCollection<FilterItem> CityItems { get; } = new RangeObservableCollection<FilterItem>();
+        public ObservableCollection<FilterItem> CountyItems { get; } = new RangeObservableCollection<FilterItem>();
+        public ObservableCollection<FilterItem> StateItems { get; } = new RangeObservableCollection<FilterItem>();
+        public ObservableCollection<FilterItem> SicCodeItems { get; } = new RangeObservableCollection<FilterItem>();
+        public ObservableCollection<FilterItem> SicDescItems { get; } = new RangeObservableCollection<FilterItem>();
         public ObservableCollection<FilterItem> IndustryItems => SicDescItems; // Backward compatibility alias
-        public ObservableCollection<FilterItem> AnnualSalesItems { get; } = new();
-        public ObservableCollection<FilterItem> NaicsCodeItems { get; } = new();
-        public ObservableCollection<FilterItem> NaicsDescItems { get; } = new();
-        public ObservableCollection<FilterItem> StatusItems { get; } = new();
+        public ObservableCollection<FilterItem> AnnualSalesItems { get; } = new RangeObservableCollection<FilterItem>();
+        public ObservableCollection<FilterItem> NaicsCodeItems { get; } = new RangeObservableCollection<FilterItem>();
+        public ObservableCollection<FilterItem> NaicsDescItems { get; } = new RangeObservableCollection<FilterItem>();
+        public ObservableCollection<FilterItem> StatusItems { get; } = new RangeObservableCollection<FilterItem>();
 
         // ─── Assign to Client Modal & Notification State ─────────────────────────
         private bool _isAssignClientModalOpen = false;
@@ -712,14 +712,25 @@ namespace LeadManagement.Desktop.ViewModels
 
                 void LoadItems(ObservableCollection<FilterItem> collection, IEnumerable<string>? vals)
                 {
-                    collection.Clear();
+                    var items = new List<FilterItem>();
                     if (vals != null)
                     {
                         foreach (var v in vals)
                         {
                             if (!string.IsNullOrWhiteSpace(v))
-                                collection.Add(new FilterItem { Name = v });
+                                items.Add(new FilterItem { Name = v });
                         }
+                    }
+
+                    if (collection is RangeObservableCollection<FilterItem> rangeColl)
+                    {
+                        rangeColl.ReplaceAll(items);
+                    }
+                    else
+                    {
+                        collection.Clear();
+                        foreach (var item in items)
+                            collection.Add(item);
                     }
                     SubscribeToItems(collection);
                 }

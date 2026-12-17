@@ -42,6 +42,11 @@ namespace LeadManagement.Desktop.ViewModels
         private string _activePreviewClientName = string.Empty;
         private ClientModel? _activePreviewClient;
         private ClientFileModel? _activePreviewFile;
+        private int _previewPageSize = 100;
+        private int _previewCurrentPage = 1;
+        private int _previewTotalCount = 0;
+        private int _previewFilteredCount = 0;
+        private CancellationTokenSource? _previewQueryCts;
         private Views.ScriptViewerWindow? _activeScriptWindow;
         private int _activeScriptClientId;
 
@@ -78,6 +83,10 @@ namespace LeadManagement.Desktop.ViewModels
             PreviewFileCommand        = new RelayCommand<ClientFileModel>(async f => await ExecutePreviewFileAsync(f));
             ViewClientLeadsCommand    = new RelayCommand<ClientModel>(async c => await ExecuteViewClientLeadsAsync(c));
             ClosePreviewCommand       = new RelayCommand(ExecuteClosePreview);
+            PreviewFirstPageCommand   = new RelayCommand(() => GoToPreviewPage(1), () => HasPreviewPreviousPage);
+            PreviewPreviousPageCommand = new RelayCommand(() => GoToPreviewPage(PreviewCurrentPage - 1), () => HasPreviewPreviousPage);
+            PreviewNextPageCommand    = new RelayCommand(() => GoToPreviewPage(PreviewCurrentPage + 1), () => HasPreviewNextPage);
+            PreviewLastPageCommand    = new RelayCommand(() => GoToPreviewPage(PreviewTotalPages), () => HasPreviewNextPage);
             CallLeadCommand           = new RelayCommand<LeadModel>(ExecuteCallLead);
             OpenLeadProfileCommand    = new RelayCommand<LeadModel>(async l => await ExecuteOpenLeadProfileAsync(l));
             CloseLeadProfileCommand   = new RelayCommand(() => IsLeadProfileModalOpen = false);
@@ -196,8 +205,100 @@ namespace LeadManagement.Desktop.ViewModels
             set
             {
                 if (SetProperty(ref _previewSearchText, value))
-                    ApplyPreviewSearch();
+                {
+                    if (_activePreviewClient != null && _activePreviewFile == null)
+                    {
+                        PreviewCurrentPage = 1;
+                        _ = TriggerPreviewQueryAsync(debounced: true, debounceMs: 300);
+                    }
+                    else
+                    {
+                        ApplyPreviewSearch();
+                    }
+                }
             }
+        }
+
+        public List<int> PreviewPageSizeOptions { get; } = new() { 100, 200, 500 };
+
+        public int PreviewPageSize
+        {
+            get => _previewPageSize;
+            set
+            {
+                if (value > 0 && SetProperty(ref _previewPageSize, value))
+                {
+                    PreviewCurrentPage = 1;
+                    if (_activePreviewClient != null && _activePreviewFile == null)
+                    {
+                        _ = FetchClientLeadsPageAsync();
+                    }
+                }
+            }
+        }
+
+        public int PreviewCurrentPage
+        {
+            get => _previewCurrentPage;
+            set => SetProperty(ref _previewCurrentPage, value);
+        }
+
+        public int PreviewTotalCount
+        {
+            get => _previewTotalCount;
+            set => SetProperty(ref _previewTotalCount, value);
+        }
+
+        public int PreviewFilteredCount
+        {
+            get => _previewFilteredCount;
+            set => SetProperty(ref _previewFilteredCount, value);
+        }
+
+        public int PreviewTotalPages => PreviewFilteredCount == 0 ? 1 : (int)Math.Ceiling((double)PreviewFilteredCount / PreviewPageSize);
+        public bool HasPreviewPreviousPage => PreviewCurrentPage > 1;
+        public bool HasPreviewNextPage => PreviewCurrentPage < PreviewTotalPages;
+        public string PreviewPageNumberText => $"Page {PreviewCurrentPage:N0} of {PreviewTotalPages:N0}";
+        public bool IsPreviewClientPaged => _activePreviewClient != null && _activePreviewFile == null;
+
+        public string PreviewPaginationSummary
+        {
+            get
+            {
+                if (IsLoadingPreview) return "Loading leads...";
+                if (PreviewFilteredCount == 0) return "No leads found";
+                int start = (PreviewCurrentPage - 1) * PreviewPageSize + 1;
+                int end = Math.Min(PreviewCurrentPage * PreviewPageSize, PreviewFilteredCount);
+                if (!string.IsNullOrWhiteSpace(PreviewSearchText))
+                {
+                    return $"Showing {start:N0}–{end:N0} of {PreviewFilteredCount:N0} leads (filtered from {PreviewTotalCount:N0} total)";
+                }
+                return $"Showing {start:N0}–{end:N0} of {PreviewTotalCount:N0} leads";
+            }
+        }
+
+        private void GoToPreviewPage(int page)
+        {
+            int maxPages = PreviewTotalPages;
+            if (page < 1) page = 1;
+            if (page > maxPages) page = maxPages;
+            if (PreviewCurrentPage == page) return;
+
+            PreviewCurrentPage = page;
+            _ = FetchClientLeadsPageAsync();
+        }
+
+        private void NotifyPreviewPaginationProperties()
+        {
+            OnPropertyChanged(nameof(PreviewCurrentPage));
+            OnPropertyChanged(nameof(PreviewTotalPages));
+            OnPropertyChanged(nameof(HasPreviewPreviousPage));
+            OnPropertyChanged(nameof(HasPreviewNextPage));
+            OnPropertyChanged(nameof(PreviewPageNumberText));
+            OnPropertyChanged(nameof(PreviewPaginationSummary));
+            OnPropertyChanged(nameof(PreviewFilteredCount));
+            OnPropertyChanged(nameof(PreviewTotalCount));
+            OnPropertyChanged(nameof(IsPreviewClientPaged));
         }
 
         public bool IsLoadingPreview
@@ -364,6 +465,10 @@ namespace LeadManagement.Desktop.ViewModels
         public ICommand NextProfileLeadCommand { get; }
         public ICommand ExportFileCommand { get; }
         public ICommand CancelLoadingModalCommand { get; }
+        public ICommand PreviewFirstPageCommand { get; }
+        public ICommand PreviewPreviousPageCommand { get; }
+        public ICommand PreviewNextPageCommand { get; }
+        public ICommand PreviewLastPageCommand { get; }
         public ICommand DismissBannerCommand { get; }
         public ICommand ViewScriptCommand { get; }
         public ICommand CloseScriptPreviewCommand { get; }
@@ -551,25 +656,79 @@ namespace LeadManagement.Desktop.ViewModels
         {
             if (client == null) return;
 
-            IsLoadingPreview = true;
-            IsPreviewOpen    = true;
             _activePreviewClient = client;
             _activePreviewFile = null;
             _activePreviewClientName = client.FullName ?? string.Empty;
             PreviewTitle     = $"{client.FullName}'s Assigned Leads";
             PreviewSubtitle  = $"{client.FullName}  ·  {client.TotalLeads:N0} assigned leads";
-            PreviewSearchText = string.Empty;
+            _previewSearchText = string.Empty;
+            OnPropertyChanged(nameof(PreviewSearchText));
+            PreviewCurrentPage = 1;
+            PreviewTotalCount = client.TotalLeads;
+            PreviewFilteredCount = client.TotalLeads;
             _allPreviewLeads.Clear();
             FilteredPreviewLeads = new ObservableCollection<LeadModel>();
+            IsPreviewOpen    = true;
+            NotifyPreviewPaginationProperties();
 
             _ = Task.Run(() => ZoomPhoneService.EnsureZoomRunning());
 
+            await FetchClientLeadsPageAsync();
+        }
+
+        private async Task TriggerPreviewQueryAsync(bool debounced, int debounceMs = 300)
+        {
+            _previewQueryCts?.Cancel();
+            _previewQueryCts?.Dispose();
+            _previewQueryCts = new CancellationTokenSource();
+            var token = _previewQueryCts.Token;
+
+            if (debounced)
+            {
+                try
+                {
+                    await Task.Delay(debounceMs, token);
+                }
+                catch (TaskCanceledException)
+                {
+                    return;
+                }
+            }
+
+            if (token.IsCancellationRequested) return;
+
+            await FetchClientLeadsPageAsync(token);
+        }
+
+        public async Task FetchClientLeadsPageAsync(CancellationToken token = default, bool silent = false)
+        {
+            var client = _activePreviewClient;
+            if (client == null) return;
+
+            if (!silent)
+                IsLoadingPreview = true;
+
             try
             {
-                var (ok, msg, leads) = await ApiService.Instance.GetClientLeadsAsync(client.Id);
-                if (ok && leads != null)
+                int offset = (PreviewCurrentPage - 1) * PreviewPageSize;
+                var (ok, msg, data) = await ApiService.Instance.GetClientLeadsPagedAsync(
+                    client.Id,
+                    PreviewPageSize,
+                    offset,
+                    PreviewSearchText,
+                    token);
+
+                if (token.IsCancellationRequested) return;
+
+                if (ok && data != null)
                 {
+                    var leads = data.Leads ?? new List<LeadModel>();
                     _allPreviewLeads = leads;
+                    PreviewTotalCount = data.Total;
+                    PreviewFilteredCount = data.FilteredTotal > 0 || !string.IsNullOrWhiteSpace(PreviewSearchText)
+                        ? data.FilteredTotal
+                        : data.Total;
+
                     client.UpdateAssignedAgentNames();
 
                     var agentNames = new ObservableCollection<string> { "" };
@@ -621,23 +780,35 @@ namespace LeadManagement.Desktop.ViewModels
                     }
                     ProfileAgentOptions = agentNames;
 
-                    PreviewSubtitle  = $"{client.FullName}  ·  {_allPreviewLeads.Count:N0} leads assigned from Masterlist";
-                    ApplyPreviewSearch();
+                    PreviewSubtitle = $"{client.FullName}  ·  {PreviewTotalCount:N0} leads assigned from Masterlist";
+                    FilteredPreviewLeads = new ObservableCollection<LeadModel>(_allPreviewLeads);
                 }
-                else
+                else if (!silent && !token.IsCancellationRequested)
                 {
                     ShowBanner($"Could not load preview: {msg}", isError: true);
                     IsPreviewOpen = false;
                 }
             }
+            catch (OperationCanceledException)
+            {
+                // Ignore cancelled search/pagination requests
+            }
             catch (Exception ex)
             {
-                ShowBanner($"Preview error: {ex.Message}", isError: true);
-                IsPreviewOpen = false;
+                if (!silent)
+                {
+                    ShowBanner($"Preview error: {ex.Message}", isError: true);
+                    IsPreviewOpen = false;
+                }
             }
             finally
             {
-                IsLoadingPreview = false;
+                if (!token.IsCancellationRequested)
+                {
+                    if (!silent)
+                        IsLoadingPreview = false;
+                    NotifyPreviewPaginationProperties();
+                }
             }
         }
 
@@ -667,12 +838,18 @@ namespace LeadManagement.Desktop.ViewModels
 
         private void ExecuteClosePreview()
         {
+            _previewQueryCts?.Cancel();
             IsPreviewOpen = false;
             _activePreviewFile = null;
             _activePreviewClient = null;
-            PreviewSearchText = string.Empty;
+            _previewSearchText = string.Empty;
+            OnPropertyChanged(nameof(PreviewSearchText));
+            PreviewCurrentPage = 1;
+            PreviewTotalCount = 0;
+            PreviewFilteredCount = 0;
             _allPreviewLeads.Clear();
             FilteredPreviewLeads = new ObservableCollection<LeadModel>();
+            NotifyPreviewPaginationProperties();
         }
 
         /// <summary>
@@ -703,12 +880,8 @@ namespace LeadManagement.Desktop.ViewModels
                 }
                 else if (_activePreviewClient != null)
                 {
-                    var (ok, _, fetched) = await ApiService.Instance.GetClientLeadsAsync(_activePreviewClient.Id);
-                    if (ok && fetched != null)
-                    {
-                        leads = fetched;
-                        client = AssignedClients.FirstOrDefault(c => c.Id == _activePreviewClient.Id) ?? _activePreviewClient;
-                    }
+                    await FetchClientLeadsPageAsync(silent: true);
+                    return;
                 }
 
                 if (leads == null || !IsPreviewOpen || IsLeadProfileModalOpen)

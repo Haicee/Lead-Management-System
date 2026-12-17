@@ -227,37 +227,55 @@
                         </StackPanel>
                     </Border>
 
-                    <!-- Scrollable checklist (bound to filtered view) -->
-                    <ScrollViewer MaxHeight="240" VerticalScrollBarVisibility="Auto">
-                        <ItemsControl x:Name="PART_ItemsList">
-                            <ItemsControl.ItemTemplate>
-                                <DataTemplate>
-                                    <Border Padding="10,5" Background="Transparent" Cursor="Hand">
-                                        <Border.Style>
-                                            <Style TargetType="Border">
-                                                <Style.Triggers>
-                                                    <Trigger Property="IsMouseOver" Value="True">
-                                                        <Setter Property="Background" Value="#F1F5F9" />
-                                                    </Trigger>
-                                                </Style.Triggers>
+                    <!-- Scrollable checklist (virtualized for thousands of filter items) -->
+                    <ItemsControl x:Name="PART_ItemsList"
+                                  MaxHeight="240"
+                                  VirtualizingPanel.IsVirtualizing="True"
+                                  VirtualizingPanel.VirtualizationMode="Recycling"
+                                  ScrollViewer.VerticalScrollBarVisibility="Auto"
+                                  ScrollViewer.CanContentScroll="True">
+                        <ItemsControl.ItemsPanel>
+                            <ItemsPanelTemplate>
+                                <VirtualizingStackPanel />
+                            </ItemsPanelTemplate>
+                        </ItemsControl.ItemsPanel>
+                        <ItemsControl.Template>
+                            <ControlTemplate TargetType="ItemsControl">
+                                <ScrollViewer Focusable="False"
+                                              VerticalScrollBarVisibility="Auto"
+                                              CanContentScroll="True"
+                                              Padding="{TemplateBinding Padding}">
+                                    <ItemsPresenter />
+                                </ScrollViewer>
+                            </ControlTemplate>
+                        </ItemsControl.Template>
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate>
+                                <Border Padding="10,5" Background="Transparent" Cursor="Hand">
+                                    <Border.Style>
+                                        <Style TargetType="Border">
+                                            <Style.Triggers>
+                                                <Trigger Property="IsMouseOver" Value="True">
+                                                    <Setter Property="Background" Value="#F1F5F9" />
+                                                </Trigger>
+                                            </Style.Triggers>
+                                        </Style>
+                                    </Border.Style>
+                                    <CheckBox IsChecked="{Binding IsSelected, Mode=TwoWay}"
+                                              Content="{Binding Name}"
+                                              FontSize="12.5"
+                                              Foreground="#1E293B"
+                                              Cursor="Hand">
+                                        <CheckBox.Style>
+                                            <Style TargetType="CheckBox">
+                                                <Setter Property="Margin" Value="0" />
                                             </Style>
-                                        </Border.Style>
-                                        <CheckBox IsChecked="{Binding IsSelected, Mode=TwoWay}"
-                                                  Content="{Binding Name}"
-                                                  FontSize="12.5"
-                                                  Foreground="#1E293B"
-                                                  Cursor="Hand">
-                                            <CheckBox.Style>
-                                                <Style TargetType="CheckBox">
-                                                    <Setter Property="Margin" Value="0" />
-                                                </Style>
-                                            </CheckBox.Style>
-                                        </CheckBox>
-                                    </Border>
-                                </DataTemplate>
-                            </ItemsControl.ItemTemplate>
-                        </ItemsControl>
-                    </ScrollViewer>
+                                        </CheckBox.Style>
+                                    </CheckBox>
+                                </Border>
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
 
                     <!-- Empty state: shown when search yields no results -->
                     <Border x:Name="PART_EmptyState" Padding="10,14" Visibility="Collapsed">

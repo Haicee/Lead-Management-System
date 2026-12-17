@@ -581,37 +581,105 @@ class ClientController
             Response::notFound('Client not found.');
         }
 
-        // Query centralized leads via multi-client assignments table first
-        $stmtLeads = $this->db->prepare("
-            SELECT l.* FROM `leads` l
-            INNER JOIN `lead_client_assignments` lca ON l.id = lca.lead_id
-            WHERE lca.client_id = ?
-            ORDER BY l.id ASC
-        ");
-        $stmtLeads->execute([$clientId]);
-        $leads = $stmtLeads->fetchAll();
+        $limit = isset($_GET['limit']) ? max((int)$_GET['limit'], 0) : 0;
+        $offset = isset($_GET['offset']) ? max((int)$_GET['offset'], 0) : 0;
+        $search = trim((string)($_GET['search'] ?? ''));
 
-        // Fallback to leads.client_id or client_leads if empty
-        if (empty($leads)) {
-            $stmtDirect = $this->db->prepare("SELECT * FROM `leads` WHERE `client_id` = ? ORDER BY `id` ASC");
-            $stmtDirect->execute([$clientId]);
-            $leads = $stmtDirect->fetchAll();
-        }
-        if (empty($leads)) {
-            $stmtFallback = $this->db->prepare("
-                SELECT * FROM `client_leads` 
-                WHERE `client_id` = ? 
-                ORDER BY `id` ASC
+        // Determine which source holds leads for this client (lca -> leads.client_id -> client_leads)
+        $stmtCountLca = $this->db->prepare("SELECT COUNT(*) FROM `lead_client_assignments` WHERE `client_id` = ?");
+        $stmtCountLca->execute([$clientId]);
+        $totalLca = (int)$stmtCountLca->fetchColumn();
+
+        $leads = [];
+        $total = 0;
+        $filteredTotal = 0;
+
+        if ($totalLca > 0) {
+            $total = $totalLca;
+            $where = "WHERE lca.client_id = ?";
+            $params = [$clientId];
+
+            if ($search !== '') {
+                $term = '%' . $search . '%';
+                $where .= " AND (l.`business_name` LIKE ? OR l.`contact_name` LIKE ? OR l.`email` LIKE ? OR l.`assigned_agent` LIKE ? OR l.`call_disposition` LIKE ? OR l.`notes` LIKE ? OR l.`city` LIKE ? OR l.`state` LIKE ? OR l.`cell_number` LIKE ? OR l.`status` LIKE ?)";
+                for ($i = 0; $i < 10; $i++) {
+                    $params[] = $term;
+                }
+                $stmtFiltered = $this->db->prepare("
+                    SELECT COUNT(*) FROM `leads` l
+                    INNER JOIN `lead_client_assignments` lca ON l.id = lca.lead_id
+                    {$where}
+                ");
+                $stmtFiltered->execute($params);
+                $filteredTotal = (int)$stmtFiltered->fetchColumn();
+            } else {
+                $filteredTotal = $total;
+            }
+
+            $limitSql = $limit > 0 ? "LIMIT {$limit} OFFSET {$offset}" : "";
+            $stmtLeads = $this->db->prepare("
+                SELECT l.* FROM `leads` l
+                INNER JOIN `lead_client_assignments` lca ON l.id = lca.lead_id
+                {$where}
+                ORDER BY l.id ASC
+                {$limitSql}
             ");
-            $stmtFallback->execute([$clientId]);
-            $leads = $stmtFallback->fetchAll();
+            $stmtLeads->execute($params);
+            $leads = $stmtLeads->fetchAll();
+        } else {
+            // Fallback to leads.client_id or client_leads if empty
+            $stmtDirectCount = $this->db->prepare("SELECT COUNT(*) FROM `leads` WHERE `client_id` = ?");
+            $stmtDirectCount->execute([$clientId]);
+            $totalDirect = (int)$stmtDirectCount->fetchColumn();
+
+            if ($totalDirect > 0) {
+                $total = $totalDirect;
+                $where = "WHERE `client_id` = ?";
+                $params = [$clientId];
+                if ($search !== '') {
+                    $term = '%' . $search . '%';
+                    $where .= " AND (`business_name` LIKE ? OR `contact_name` LIKE ? OR `email` LIKE ? OR `assigned_agent` LIKE ? OR `call_disposition` LIKE ? OR `notes` LIKE ? OR `city` LIKE ? OR `state` LIKE ? OR `cell_number` LIKE ? OR `status` LIKE ?)";
+                    for ($i = 0; $i < 10; $i++) {
+                        $params[] = $term;
+                    }
+                    $stmtF = $this->db->prepare("SELECT COUNT(*) FROM `leads` {$where}");
+                    $stmtF->execute($params);
+                    $filteredTotal = (int)$stmtF->fetchColumn();
+                } else {
+                    $filteredTotal = $total;
+                }
+                $limitSql = $limit > 0 ? "LIMIT {$limit} OFFSET {$offset}" : "";
+                $stmtDirect = $this->db->prepare("SELECT * FROM `leads` {$where} ORDER BY `id` ASC {$limitSql}");
+                $stmtDirect->execute($params);
+                $leads = $stmtDirect->fetchAll();
+            } else {
+                $stmtFbCount = $this->db->prepare("SELECT COUNT(*) FROM `client_leads` WHERE `client_id` = ?");
+                $stmtFbCount->execute([$clientId]);
+                $total = (int)$stmtFbCount->fetchColumn();
+                $filteredTotal = $total;
+
+                if ($total > 0) {
+                    $limitSql = $limit > 0 ? "LIMIT {$limit} OFFSET {$offset}" : "";
+                    $stmtFallback = $this->db->prepare("
+                        SELECT * FROM `client_leads`
+                        WHERE `client_id` = ?
+                        ORDER BY `id` ASC
+                        {$limitSql}
+                    ");
+                    $stmtFallback->execute([$clientId]);
+                    $leads = $stmtFallback->fetchAll();
+                }
+            }
         }
 
         Response::success([
-            'client_id'   => $clientId,
-            'client_name' => trim($client['first_name'] . ' ' . $client['last_name']),
-            'total'       => count($leads),
-            'leads'       => $leads
+            'client_id'      => $clientId,
+            'client_name'    => trim($client['first_name'] . ' ' . $client['last_name']),
+            'total'          => $total,
+            'filtered_total' => $filteredTotal,
+            'limit'          => $limit,
+            'offset'         => $offset,
+            'leads'          => $leads
         ], 'Client leads retrieved successfully');
     }
 
