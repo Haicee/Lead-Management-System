@@ -46,6 +46,10 @@ namespace LeadManagement.Desktop.ViewModels
         private CancellationTokenSource? _parseCts;
         private CancellationTokenSource? _commitCts;
 
+        private bool _isErrorModalOpen;
+        private string _errorModalTitle = "Empty Spreadsheet";
+        private string _errorModalMessage = string.Empty;
+
         public ImportLeadsViewModel()
         {
             BrowseFileCommand = new RelayCommand(ExecuteBrowseFile);
@@ -53,6 +57,7 @@ namespace LeadManagement.Desktop.ViewModels
             CommitImportCommand = new RelayCommand(async () => await ExecuteCommitImportAsync(), () => CanCommit);
             DownloadTemplateCommand = new RelayCommand(ExecuteDownloadTemplate);
             DismissBannerCommand = new RelayCommand(() => IsSuccessBannerVisible = false);
+            CloseErrorModalCommand = new RelayCommand(() => IsErrorModalOpen = false);
 
             CancelParseCommand = new RelayCommand(() =>
             {
@@ -287,6 +292,25 @@ namespace LeadManagement.Desktop.ViewModels
         public ICommand DismissBannerCommand { get; }
         public ICommand CancelParseCommand { get; }
         public ICommand CancelCommitCommand { get; }
+        public ICommand CloseErrorModalCommand { get; }
+
+        public bool IsErrorModalOpen
+        {
+            get => _isErrorModalOpen;
+            set => SetProperty(ref _isErrorModalOpen, value);
+        }
+
+        public string ErrorModalTitle
+        {
+            get => _errorModalTitle;
+            set => SetProperty(ref _errorModalTitle, value);
+        }
+
+        public string ErrorModalMessage
+        {
+            get => _errorModalMessage;
+            set => SetProperty(ref _errorModalMessage, value);
+        }
 
         private async void ExecuteBrowseFile()
         {
@@ -354,6 +378,20 @@ namespace LeadManagement.Desktop.ViewModels
                         return;
                     }
 
+                    if (parsedList.Count == 0)
+                    {
+                        LogInfo($"File '{fileInfo.Name}' contained no data rows.");
+                        var emptyFileName = fileInfo.Name;
+                        ExecuteClearFile();
+                        ErrorModalTitle = "Empty Spreadsheet";
+                        ErrorModalMessage = $"No data rows were found in '{emptyFileName}'.\n\nPlease make sure the file contains at least one sheet with lead data, then try again.";
+                        IsErrorModalOpen = true;
+                        StatusMessage = $"'{emptyFileName}' is empty or has no data rows.";
+                        IsBannerError = true;
+                        IsSuccessBannerVisible = true;
+                        return;
+                    }
+
                     _allParsedRecords.Clear();
                     _allParsedRecords.AddRange(parsedList);
 
@@ -379,6 +417,9 @@ namespace LeadManagement.Desktop.ViewModels
                     StatusMessage = $"Could not parse spreadsheet: {ex.Message}";
                     IsBannerError = true;
                     IsSuccessBannerVisible = true;
+                    ErrorModalTitle = "Unable to Read Spreadsheet";
+                    ErrorModalMessage = ex.Message;
+                    IsErrorModalOpen = true;
                     ExecuteClearFile();
                 }
                 finally
@@ -544,7 +585,7 @@ namespace LeadManagement.Desktop.ViewModels
             var lines = LeadColumnMatcher.ReadAllLinesShared(path);
             if (lines.Length <= 1)
             {
-                throw new InvalidOperationException("The CSV file is empty or only contains a header.");
+                return new List<LeadModel>();
             }
 
             var candidateRows = lines.Take(15).Select(SplitCsvLine).ToList();
@@ -588,49 +629,57 @@ namespace LeadManagement.Desktop.ViewModels
             if (token.IsCancellationRequested) return null;
             progress?.Report((0, 0, 0, "Opening Excel workbook..."));
 
-            var rows = LeadColumnMatcher.ReadExcelRows(path, token);
+            var sheets = LeadColumnMatcher.ReadExcelSheets(path, token);
             if (token.IsCancellationRequested) return null;
 
-            if (rows.Count == 0)
+            if (sheets.Count == 0)
             {
-                throw new InvalidOperationException("The selected Excel file appears to be empty.");
-            }
-            if (rows.Count <= 1)
-            {
-                throw new InvalidOperationException("No data rows found in the Excel file (only a header row detected).");
+                return new List<LeadModel>();
             }
 
-            progress?.Report((0, 0, 0, "Analyzing rows..."));
-
-            // --- Intelligent header row detection (handles title/blank rows above headers) ---
-            var (headerIdx, mapping) = LeadColumnMatcher.DetectHeaderRow(rows);
-            int totalDataRows = Math.Max(1, rows.Count - headerIdx - 1);
-
-            var result = new List<LeadModel>(totalDataRows);
+            var result = new List<LeadModel>();
             int rowId = 1;
-            int counter = 0;
+            int totalSheets = sheets.Count;
 
-            foreach (var parts in rows.Skip(headerIdx + 1))
+            for (int sIdx = 0; sIdx < totalSheets; sIdx++)
             {
-                counter++;
-                if (counter % 1000 == 0)
+                if (token.IsCancellationRequested) return null;
+
+                var (sheetName, rows) = sheets[sIdx];
+                if (rows.Count <= 1) continue;
+
+                progress?.Report((0, 0, 0, totalSheets > 1
+                    ? $"Analyzing sheet '{sheetName}' ({sIdx + 1}/{totalSheets})..."
+                    : "Analyzing rows..."));
+
+                // Intelligent header row detection (handles title/blank/extra rows above headers, up to 30 rows)
+                var (headerIdx, mapping) = LeadColumnMatcher.DetectHeaderRow(rows, maxScanRows: 30);
+                int totalDataRows = Math.Max(1, rows.Count - headerIdx - 1);
+                int counter = 0;
+
+                foreach (var parts in rows.Skip(headerIdx + 1))
                 {
-                    if (token.IsCancellationRequested) return null;
-                    double pct = (double)counter / totalDataRows * 100.0;
-                    progress?.Report((counter, totalDataRows, pct, $"Parsed {counter:N0} of {totalDataRows:N0} rows ({pct:F1}%)..."));
+                    counter++;
+                    if (counter % 1000 == 0)
+                    {
+                        if (token.IsCancellationRequested) return null;
+                        double pct = (double)counter / totalDataRows * 100.0;
+                        string prefix = totalSheets > 1 ? $"[{sheetName}] " : string.Empty;
+                        progress?.Report((counter, totalDataRows, pct, $"{prefix}Parsed {counter:N0} of {totalDataRows:N0} rows ({pct:F1}%)..."));
+                    }
+
+                    if (parts.All(string.IsNullOrWhiteSpace)) continue;
+
+                    var lead = LeadColumnMatcher.BuildLead(parts, mapping, rowId++, DefaultStatus, BatchName);
+                    if (lead.BusinessName.Equals("business name", StringComparison.OrdinalIgnoreCase) ||
+                        lead.BusinessName.Equals("business", StringComparison.OrdinalIgnoreCase))
+                        continue; // Skip repeated header rows
+
+                    result.Add(lead);
                 }
-
-                if (parts.All(string.IsNullOrWhiteSpace)) continue;
-
-                var lead = LeadColumnMatcher.BuildLead(parts, mapping, rowId++, DefaultStatus, BatchName);
-                if (lead.BusinessName.Equals("business name", StringComparison.OrdinalIgnoreCase) ||
-                    lead.BusinessName.Equals("business", StringComparison.OrdinalIgnoreCase))
-                    continue; // Skip repeated header rows
-
-                result.Add(lead);
             }
 
-            progress?.Report((totalDataRows, totalDataRows, 100.0, $"Finished loading {result.Count:N0} rows."));
+            progress?.Report((result.Count, Math.Max(1, result.Count), 100.0, $"Finished loading {result.Count:N0} rows."));
             return result;
         }
 

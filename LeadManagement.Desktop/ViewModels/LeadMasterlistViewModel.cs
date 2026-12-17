@@ -212,6 +212,7 @@ namespace LeadManagement.Desktop.ViewModels
         public ObservableCollection<FilterItem> AnnualSalesItems { get; } = new RangeObservableCollection<FilterItem>();
         public ObservableCollection<FilterItem> NaicsCodeItems { get; } = new RangeObservableCollection<FilterItem>();
         public ObservableCollection<FilterItem> NaicsDescItems { get; } = new RangeObservableCollection<FilterItem>();
+        public ObservableCollection<FilterItem> BatchItems { get; } = new RangeObservableCollection<FilterItem>();
         public ObservableCollection<FilterItem> StatusItems { get; } = new RangeObservableCollection<FilterItem>();
 
         // ─── Assign to Client Modal & Notification State ─────────────────────────
@@ -444,6 +445,7 @@ namespace LeadManagement.Desktop.ViewModels
             AnnualSalesItems.Any(i => i.IsSelected) ||
             NaicsCodeItems.Any(i => i.IsSelected) ||
             NaicsDescItems.Any(i => i.IsSelected) ||
+            BatchItems.Any(i => i.IsSelected) ||
             StatusItems.Any(i => i.IsSelected);
 
         public string ShowingCountText
@@ -633,6 +635,7 @@ namespace LeadManagement.Desktop.ViewModels
             var annualSales = GetSelected(AnnualSalesItems);
             var naicsCodes = GetSelected(NaicsCodeItems);
             var naicsDescs = GetSelected(NaicsDescItems);
+            var batches = GetSelected(BatchItems);
 
             return new LeadQueryRequest
             {
@@ -651,7 +654,8 @@ namespace LeadManagement.Desktop.ViewModels
                 SicDescriptions = sicDescs.Count > 0 ? sicDescs : null,
                 AnnualSales = annualSales.Count > 0 ? annualSales : null,
                 NaicsCodes = naicsCodes.Count > 0 ? naicsCodes : null,
-                NaicsDescriptions = naicsDescs.Count > 0 ? naicsDescs : null
+                NaicsDescriptions = naicsDescs.Count > 0 ? naicsDescs : null,
+                Batches = batches.Count > 0 ? batches : null
             };
         }
 
@@ -690,6 +694,7 @@ namespace LeadManagement.Desktop.ViewModels
                 foreach (var item in AnnualSalesItems) item.IsSelected = false;
                 foreach (var item in NaicsCodeItems) item.IsSelected = false;
                 foreach (var item in NaicsDescItems) item.IsSelected = false;
+                foreach (var item in BatchItems) item.IsSelected = false;
                 foreach (var item in StatusItems) item.IsSelected = false;
             }
             finally
@@ -743,6 +748,7 @@ namespace LeadManagement.Desktop.ViewModels
                 LoadItems(AnnualSalesItems, filters.AnnualSales);
                 LoadItems(NaicsCodeItems, filters.NaicsCodes);
                 LoadItems(NaicsDescItems, filters.NaicsDescriptions);
+                LoadItems(BatchItems, filters.Batches);
 
                 var knownStatuses = new[] { "New Lead", "Qualified", "Follow-up", "Contacted" };
                 var mergedStatuses = knownStatuses.Union(filters.Statuses ?? new List<string>(), StringComparer.OrdinalIgnoreCase).OrderBy(s => s).ToList();

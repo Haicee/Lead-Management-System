@@ -204,11 +204,11 @@ namespace LeadManagement.Desktop.Services
                 }
             }
 
-            // 5. Title / Position
+            // 5. Title / Position (must not match "disposition" / "composition")
             mapping.TitleIndex = MatchBest(
                 new[] { "title", "job title", "job_title", "jobtitle", "position", "contact title", "owner title", "role", "designation" },
                 new[] { "job title", "position", "title" },
-                new[] { "sic", "naics", "book", "page" }
+                new[] { "sic", "naics", "book", "page", "disposition", "composition", "dispo" }
             );
 
             // 6. Cell Number / Phone
@@ -632,11 +632,21 @@ namespace LeadManagement.Desktop.Services
         }
 
         /// <summary>
-        /// Reads all rows from an Excel file (.xlsx or XML/HTML-based .xls) as string arrays.
-        /// Uses ClosedXML first and automatically falls back to a direct OpenXML ZipArchive reader
-        /// when ClosedXML rejects >255-char metadata (e.g., long table headers, data validations, or hyperlinks).
+        /// <summary>
+        /// Reads all rows from the first non-empty worksheet of an Excel file (.xlsx or XML/HTML-based .xls).
         /// </summary>
         public static List<string[]> ReadExcelRows(string path, CancellationToken token = default)
+        {
+            var sheets = ReadExcelSheets(path, token);
+            return sheets.Count > 0 ? sheets[0].Rows : new List<string[]>();
+        }
+
+        /// <summary>
+        /// Reads all non-empty worksheets from an Excel file (.xlsx or XML/HTML-based .xls) as (SheetName, Rows) pairs.
+        /// Skips completely empty sheets and automatically falls back to direct OpenXML ZipArchive reading
+        /// when ClosedXML rejects >255-char metadata. Returns an empty list if the file or all sheets are empty.
+        /// </summary>
+        public static List<(string SheetName, List<string[]> Rows)> ReadExcelSheets(string path, CancellationToken token = default)
         {
             byte[] bytes;
             try
@@ -655,7 +665,7 @@ namespace LeadManagement.Desktop.Services
 
             if (bytes.Length == 0)
             {
-                throw new InvalidOperationException("The selected Excel file appears to be empty.");
+                return new List<(string, List<string[]>)>();
             }
 
             // ZIP archive (.xlsx / .xlsm)
@@ -665,37 +675,56 @@ namespace LeadManagement.Desktop.Services
                 {
                     using var ms = new MemoryStream(bytes);
                     using var workbook = new XLWorkbook(ms);
-                    var worksheet = workbook.Worksheets.First();
-                    var usedRange = worksheet.RangeUsed();
-                    if (usedRange == null) return new List<string[]>();
+                    var sheets = new List<(string SheetName, List<string[]> Rows)>();
 
-                    var xlRows = usedRange.RowsUsed().ToList();
-                    if (xlRows.Count == 0) return new List<string[]>();
-
-                    int colCount = xlRows[0].Cells().Count();
-                    var rows = new List<string[]>(xlRows.Count);
-                    foreach (var row in xlRows)
+                    foreach (var worksheet in workbook.Worksheets)
                     {
-                        if (token.IsCancellationRequested) return rows;
-                        var parts = new string[colCount];
-                        for (int c = 0; c < colCount; c++)
+                        if (token.IsCancellationRequested) return sheets;
+
+                        var usedRange = worksheet.RangeUsed();
+                        if (usedRange == null) continue;
+
+                        var xlRows = usedRange.RowsUsed().ToList();
+                        if (xlRows.Count == 0) continue;
+
+                        int colCount = usedRange.ColumnCount();
+                        if (colCount <= 0) continue;
+
+                        var rows = new List<string[]>(xlRows.Count);
+                        foreach (var row in xlRows)
                         {
-                            var cell = row.Cell(c + 1);
-                            if (cell.IsEmpty())
+                            if (token.IsCancellationRequested) return sheets;
+                            var parts = new string[colCount];
+                            bool hasAnyValue = false;
+                            for (int c = 0; c < colCount; c++)
                             {
-                                parts[c] = string.Empty;
-                                continue;
+                                var cell = row.Cell(c + 1);
+                                if (cell.IsEmpty())
+                                {
+                                    parts[c] = string.Empty;
+                                    continue;
+                                }
+                                var val = cell.GetFormattedString().Trim();
+                                if (string.IsNullOrEmpty(val) && cell.HasHyperlink)
+                                {
+                                    val = cell.GetHyperlink().ExternalAddress?.ToString()?.Trim() ?? string.Empty;
+                                }
+                                parts[c] = val;
+                                if (!string.IsNullOrWhiteSpace(val)) hasAnyValue = true;
                             }
-                            var val = cell.GetFormattedString().Trim();
-                            if (string.IsNullOrEmpty(val) && cell.HasHyperlink)
+                            if (hasAnyValue)
                             {
-                                val = cell.GetHyperlink().ExternalAddress?.ToString()?.Trim() ?? string.Empty;
+                                rows.Add(parts);
                             }
-                            parts[c] = val;
                         }
-                        rows.Add(parts);
+
+                        if (rows.Count > 0)
+                        {
+                            sheets.Add((worksheet.Name, rows));
+                        }
                     }
-                    return rows;
+
+                    return sheets;
                 }
                 catch (OperationCanceledException)
                 {
@@ -706,7 +735,7 @@ namespace LeadManagement.Desktop.Services
                     // ClosedXML can throw on >255-char table headers, data validations, or hyperlinks.
                     // Fall back to direct OpenXML XML streaming, which has no 255-char metadata limit.
                     using var ms = new MemoryStream(bytes);
-                    return ReadXlsxViaOpenXml(ms, token);
+                    return ReadAllXlsxSheetsViaOpenXml(ms, token);
                 }
             }
 
@@ -722,18 +751,26 @@ namespace LeadManagement.Desktop.Services
             if (textPreview.StartsWith("<", StringComparison.Ordinal))
             {
                 string fullText = Encoding.UTF8.GetString(bytes);
+                List<string[]> rows;
                 if (textPreview.IndexOf("<Workbook", StringComparison.OrdinalIgnoreCase) >= 0 ||
                     textPreview.IndexOf("schemas-microsoft-com:office:spreadsheet", StringComparison.OrdinalIgnoreCase) >= 0)
                 {
-                    return ReadSpreadsheetMlRows(fullText, token);
+                    rows = ReadSpreadsheetMlRows(fullText, token);
                 }
-                return ReadHtmlTableRows(fullText, token);
+                else
+                {
+                    rows = ReadHtmlTableRows(fullText, token);
+                }
+
+                return rows.Count > 0
+                    ? new List<(string, List<string[]>)> { ("Sheet1", rows) }
+                    : new List<(string, List<string[]>)>();
             }
 
             throw new InvalidOperationException("Unsupported or unrecognized Excel file format. Please save as .xlsx or .csv and try again.");
         }
 
-        private static List<string[]> ReadXlsxViaOpenXml(Stream stream, CancellationToken token)
+        private static List<(string SheetName, List<string[]> Rows)> ReadAllXlsxSheetsViaOpenXml(Stream stream, CancellationToken token)
         {
             using var zip = new ZipArchive(stream, ZipArchiveMode.Read, leaveOpen: true);
 
@@ -797,10 +834,31 @@ namespace LeadManagement.Desktop.Services
                 }
             }
 
-            // 2. Resolve first worksheet path
-            string sheetPath = ResolveFirstWorksheetPath(zip);
-            var sheetEntry = GetZipEntryIgnoreCase(zip, sheetPath)
-                ?? throw new InvalidOperationException("No worksheet found inside the Excel file.");
+            // 2. Resolve all worksheet paths and read each non-empty sheet
+            var sheetInfos = ResolveAllWorksheetPaths(zip);
+            var sheets = new List<(string SheetName, List<string[]> Rows)>();
+            foreach (var (sheetName, sheetPath) in sheetInfos)
+            {
+                if (token.IsCancellationRequested) break;
+                var sheetEntry = GetZipEntryIgnoreCase(zip, sheetPath);
+                if (sheetEntry == null) continue;
+
+                var rows = ReadOpenXmlWorksheet(zip, sheetEntry, sheetPath, sharedStrings, token);
+                if (rows.Count > 0)
+                {
+                    sheets.Add((sheetName, rows));
+                }
+            }
+            return sheets;
+        }
+
+        private static List<string[]> ReadOpenXmlWorksheet(
+            ZipArchive zip,
+            ZipArchiveEntry sheetEntry,
+            string sheetPath,
+            List<string> sharedStrings,
+            CancellationToken token)
+        {
 
             // 3. Load external hyperlinks for this sheet if present
             var relsPath = GetRelsPath(sheetPath);
@@ -978,41 +1036,40 @@ namespace LeadManagement.Desktop.Services
             return zip.Entries.FirstOrDefault(e => e.FullName.Replace('\\', '/').Equals(normalized, StringComparison.OrdinalIgnoreCase));
         }
 
-        private static string ResolveFirstWorksheetPath(ZipArchive zip)
+        private static List<(string Name, string Path)> ResolveAllWorksheetPaths(ZipArchive zip)
         {
+            var result = new List<(string Name, string Path)>();
             var wbEntry = GetZipEntryIgnoreCase(zip, "xl/workbook.xml");
             if (wbEntry != null)
             {
-                string? firstRelId = null;
-                using (var s = wbEntry.Open())
-                using (var reader = XmlReader.Create(s))
+                var rels = LoadRelationships(zip, "xl/_rels/workbook.xml.rels");
+                using var s = wbEntry.Open();
+                using var reader = XmlReader.Create(s);
+                while (reader.Read())
                 {
-                    while (reader.Read())
+                    if (reader.NodeType == XmlNodeType.Element && reader.LocalName == "sheet")
                     {
-                        if (reader.NodeType == XmlNodeType.Element && reader.LocalName == "sheet")
+                        string name = reader.GetAttribute("name") ?? $"Sheet{result.Count + 1}";
+                        string? relId = reader.GetAttribute("id", "http://schemas.openxmlformats.org/officeDocument/2006/relationships")
+                                        ?? reader.GetAttribute("r:id");
+                        if (!string.IsNullOrEmpty(relId) && rels.TryGetValue(relId, out var target))
                         {
-                            firstRelId = reader.GetAttribute("id", "http://schemas.openxmlformats.org/officeDocument/2006/relationships")
-                                         ?? reader.GetAttribute("r:id");
-                            if (!string.IsNullOrEmpty(firstRelId)) break;
+                            target = target.TrimStart('/');
+                            if (!target.StartsWith("xl/", StringComparison.OrdinalIgnoreCase))
+                            {
+                                target = "xl/" + target;
+                            }
+                            result.Add((name, target));
                         }
-                    }
-                }
-
-                if (!string.IsNullOrEmpty(firstRelId))
-                {
-                    var rels = LoadRelationships(zip, "xl/_rels/workbook.xml.rels");
-                    if (rels.TryGetValue(firstRelId, out var target))
-                    {
-                        target = target.TrimStart('/');
-                        if (!target.StartsWith("xl/", StringComparison.OrdinalIgnoreCase))
-                        {
-                            target = "xl/" + target;
-                        }
-                        return target;
                     }
                 }
             }
-            return "xl/worksheets/sheet1.xml";
+
+            if (result.Count == 0)
+            {
+                result.Add(("Sheet1", "xl/worksheets/sheet1.xml"));
+            }
+            return result;
         }
 
         private static string GetRelsPath(string partPath)

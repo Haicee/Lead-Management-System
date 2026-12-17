@@ -880,7 +880,7 @@ namespace LeadManagement.Desktop.Services
         }
 
         /// <summary>
-        /// Retrieves a paginated and optionally search-filtered slice of leads for a client
+        /// Retrieves a paginated and optionally search/facet-filtered slice of leads for a client
         /// via GET /clients/{clientId}/leads?limit=...&offset=...&search=...
         /// </summary>
         public async Task<(bool Success, string Message, ClientLeadsData? Data)> GetClientLeadsPagedAsync(
@@ -888,7 +888,11 @@ namespace LeadManagement.Desktop.Services
             int limit,
             int offset,
             string? search = null,
-            System.Threading.CancellationToken cancellationToken = default)
+            System.Threading.CancellationToken cancellationToken = default,
+            IEnumerable<string>? dispositions = null,
+            IEnumerable<string>? states = null,
+            IEnumerable<string>? agents = null,
+            bool includeFacets = false)
         {
             try
             {
@@ -896,6 +900,28 @@ namespace LeadManagement.Desktop.Services
                 if (!string.IsNullOrWhiteSpace(search))
                 {
                     url += $"&search={Uri.EscapeDataString(search.Trim())}";
+                }
+                if (dispositions != null)
+                {
+                    var dList = dispositions.Where(x => !string.IsNullOrWhiteSpace(x)).ToList();
+                    if (dList.Count > 0)
+                        url += $"&dispositions={Uri.EscapeDataString(string.Join(",", dList))}";
+                }
+                if (states != null)
+                {
+                    var sList = states.Where(x => !string.IsNullOrWhiteSpace(x)).ToList();
+                    if (sList.Count > 0)
+                        url += $"&states={Uri.EscapeDataString(string.Join(",", sList))}";
+                }
+                if (agents != null)
+                {
+                    var aList = agents.Where(x => !string.IsNullOrWhiteSpace(x)).ToList();
+                    if (aList.Count > 0)
+                        url += $"&agents={Uri.EscapeDataString(string.Join(",", aList))}";
+                }
+                if (includeFacets)
+                {
+                    url += "&include_facets=1";
                 }
 
                 var response = await _httpClient.GetAsync(url, cancellationToken);

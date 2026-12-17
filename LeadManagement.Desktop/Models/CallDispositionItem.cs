@@ -18,7 +18,7 @@ namespace LeadManagement.Desktop.Models
     }
 
     /// <summary>
-    /// Master list and lookup helper for all 23 call dispositions with exact color coding.
+    /// Master list and lookup helper for all 24 call dispositions with exact color coding.
     /// </summary>
     public static class CallDispositionHelper
     {
@@ -46,7 +46,8 @@ namespace LeadManagement.Desktop.Models
             new CallDispositionItem { Name = "Business Closed/Sold/Retired",   BackgroundHex = "#991B1B", ForegroundHex = "#FFFFFF", BorderHex = "#7F1D1D" },
             new CallDispositionItem { Name = "Disconnected Number",            BackgroundHex = "#FECDD3", ForegroundHex = "#9F1239", BorderHex = "#FDA4AF" },
             new CallDispositionItem { Name = "Unable to Connect/Complete call",BackgroundHex = "#78350F", ForegroundHex = "#FFFFFF", BorderHex = "#5C2607" },
-            new CallDispositionItem { Name = "No business",                    BackgroundHex = "#1E293B", ForegroundHex = "#FFFFFF", BorderHex = "#0F172A" }
+            new CallDispositionItem { Name = "No business",                    BackgroundHex = "#1E293B", ForegroundHex = "#FFFFFF", BorderHex = "#0F172A" },
+            new CallDispositionItem { Name = "Deceased",                       BackgroundHex = "#7F1D1D", ForegroundHex = "#FFFFFF", BorderHex = "#450A0A" }
         };
 
         private static readonly CallDispositionItem DefaultItem = new()

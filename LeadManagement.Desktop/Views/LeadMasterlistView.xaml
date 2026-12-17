@@ -206,13 +206,20 @@
                             </TextBlock>
                         </Grid>
 
-                        <!-- Reset Filters Button -->
-                        <Button Grid.Column="1" 
-                                Content="✕ Reset Filters" 
-                                Command="{Binding ClearFiltersCommand}" 
-                                Style="{StaticResource SecondaryButtonStyle}" 
-                                Padding="14,8"
-                                ToolTip="Clear all search terms and reset all dropdown filters" />
+                        <!-- Imported Batches (multi-select) & Reset Filters Button -->
+                        <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+                            <controls:MultiSelectDropdown Width="240"
+                                      ItemsSource="{Binding BatchItems}"
+                                      HeaderText="Imported Batches"
+                                      Margin="0,0,10,0"
+                                      ToolTip="Filter by Imported Batch — select one or more batches to assign to a client" />
+
+                            <Button Content="✕ Reset Filters" 
+                                    Command="{Binding ClearFiltersCommand}" 
+                                    Style="{StaticResource SecondaryButtonStyle}" 
+                                    Padding="14,8"
+                                    ToolTip="Clear all search terms and reset all dropdown filters" />
+                        </StackPanel>
                     </Grid>
 
                     <!-- Row 2: Client, Location & Sales Filters (5 Columns) — Multi-Select Checkboxes -->

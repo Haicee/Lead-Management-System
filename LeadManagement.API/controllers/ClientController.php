@@ -584,6 +584,74 @@ class ClientController
         $limit = isset($_GET['limit']) ? max((int)$_GET['limit'], 0) : 0;
         $offset = isset($_GET['offset']) ? max((int)$_GET['offset'], 0) : 0;
         $search = trim((string)($_GET['search'] ?? ''));
+        $includeFacets = ($_GET['include_facets'] ?? '') === '1';
+
+        $parseCsv = static function (string $key): array {
+            $raw = trim((string)($_GET[$key] ?? ''));
+            if ($raw === '') return [];
+            return array_values(array_filter(array_map('trim', explode(',', $raw)), static fn($v) => $v !== ''));
+        };
+
+        $filterDispositions = $parseCsv('dispositions');
+        $filterStates = $parseCsv('states');
+        $filterAgents = $parseCsv('agents');
+
+        $buildExtraFilters = static function (string $alias, array &$params) use ($filterDispositions, $filterStates, $filterAgents): string {
+            $sql = '';
+            $col = static fn(string $name): string => $alias !== '' ? "{$alias}.`{$name}`" : "`{$name}`";
+
+            if (!empty($filterDispositions)) {
+                $clauses = [];
+                foreach ($filterDispositions as $val) {
+                    if (strcasecmp($val, '(No Disposition)') === 0 || strcasecmp($val, 'Unassigned') === 0 || strcasecmp($val, 'None') === 0) {
+                        $c = $col('call_disposition');
+                        $clauses[] = "({$c} IS NULL OR {$c} = '')";
+                    } else {
+                        $clauses[] = $col('call_disposition') . " = ?";
+                        $params[] = $val;
+                    }
+                }
+                if (!empty($clauses)) {
+                    $sql .= " AND (" . implode(' OR ', $clauses) . ")";
+                }
+            }
+
+            if (!empty($filterStates)) {
+                $clauses = [];
+                foreach ($filterStates as $val) {
+                    if (strcasecmp($val, '(No State)') === 0 || strcasecmp($val, 'Unassigned') === 0 || strcasecmp($val, 'None') === 0) {
+                        $c = $col('state');
+                        $clauses[] = "({$c} IS NULL OR {$c} = '')";
+                    } else {
+                        $clauses[] = $col('state') . " = ?";
+                        $params[] = $val;
+                    }
+                }
+                if (!empty($clauses)) {
+                    $sql .= " AND (" . implode(' OR ', $clauses) . ")";
+                }
+            }
+
+            if (!empty($filterAgents)) {
+                $clauses = [];
+                foreach ($filterAgents as $val) {
+                    if (strcasecmp($val, 'Unassigned') === 0) {
+                        $c = $col('assigned_agent');
+                        $clauses[] = "({$c} IS NULL OR {$c} = '')";
+                    } else {
+                        $clauses[] = $col('assigned_agent') . " = ?";
+                        $params[] = $val;
+                    }
+                }
+                if (!empty($clauses)) {
+                    $sql .= " AND (" . implode(' OR ', $clauses) . ")";
+                }
+            }
+
+            return $sql;
+        };
+
+        $hasAnyFilter = $search !== '' || !empty($filterDispositions) || !empty($filterStates) || !empty($filterAgents);
 
         // Determine which source holds leads for this client (lca -> leads.client_id -> client_leads)
         $stmtCountLca = $this->db->prepare("SELECT COUNT(*) FROM `lead_client_assignments` WHERE `client_id` = ?");
@@ -593,6 +661,7 @@ class ClientController
         $leads = [];
         $total = 0;
         $filteredTotal = 0;
+        $facets = null;
 
         if ($totalLca > 0) {
             $total = $totalLca;
@@ -605,6 +674,11 @@ class ClientController
                 for ($i = 0; $i < 10; $i++) {
                     $params[] = $term;
                 }
+            }
+
+            $where .= $buildExtraFilters('l', $params);
+
+            if ($hasAnyFilter) {
                 $stmtFiltered = $this->db->prepare("
                     SELECT COUNT(*) FROM `leads` l
                     INNER JOIN `lead_client_assignments` lca ON l.id = lca.lead_id
@@ -626,6 +700,24 @@ class ClientController
             ");
             $stmtLeads->execute($params);
             $leads = $stmtLeads->fetchAll();
+
+            if ($includeFacets) {
+                $fetchFacet = function (string $col) use ($clientId): array {
+                    $stmt = $this->db->prepare("
+                        SELECT DISTINCT l.`{$col}` FROM `leads` l
+                        INNER JOIN `lead_client_assignments` lca ON l.id = lca.lead_id
+                        WHERE lca.client_id = ? AND l.`{$col}` IS NOT NULL AND TRIM(l.`{$col}`) != ''
+                        ORDER BY l.`{$col}` ASC
+                    ");
+                    $stmt->execute([$clientId]);
+                    return $stmt->fetchAll(\PDO::FETCH_COLUMN);
+                };
+                $facets = [
+                    'dispositions' => $fetchFacet('call_disposition'),
+                    'states'       => $fetchFacet('state'),
+                    'agents'       => $fetchFacet('assigned_agent'),
+                ];
+            }
         } else {
             // Fallback to leads.client_id or client_leads if empty
             $stmtDirectCount = $this->db->prepare("SELECT COUNT(*) FROM `leads` WHERE `client_id` = ?");
@@ -642,6 +734,10 @@ class ClientController
                     for ($i = 0; $i < 10; $i++) {
                         $params[] = $term;
                     }
+                }
+                $where .= $buildExtraFilters('', $params);
+
+                if ($hasAnyFilter) {
                     $stmtF = $this->db->prepare("SELECT COUNT(*) FROM `leads` {$where}");
                     $stmtF->execute($params);
                     $filteredTotal = (int)$stmtF->fetchColumn();
@@ -652,6 +748,23 @@ class ClientController
                 $stmtDirect = $this->db->prepare("SELECT * FROM `leads` {$where} ORDER BY `id` ASC {$limitSql}");
                 $stmtDirect->execute($params);
                 $leads = $stmtDirect->fetchAll();
+
+                if ($includeFacets) {
+                    $fetchFacet = function (string $col) use ($clientId): array {
+                        $stmt = $this->db->prepare("
+                            SELECT DISTINCT `{$col}` FROM `leads`
+                            WHERE `client_id` = ? AND `{$col}` IS NOT NULL AND TRIM(`{$col}`) != ''
+                            ORDER BY `{$col}` ASC
+                        ");
+                        $stmt->execute([$clientId]);
+                        return $stmt->fetchAll(\PDO::FETCH_COLUMN);
+                    };
+                    $facets = [
+                        'dispositions' => $fetchFacet('call_disposition'),
+                        'states'       => $fetchFacet('state'),
+                        'agents'       => $fetchFacet('assigned_agent'),
+                    ];
+                }
             } else {
                 $stmtFbCount = $this->db->prepare("SELECT COUNT(*) FROM `client_leads` WHERE `client_id` = ?");
                 $stmtFbCount->execute([$clientId]);
@@ -659,20 +772,54 @@ class ClientController
                 $filteredTotal = $total;
 
                 if ($total > 0) {
+                    $where = "WHERE `client_id` = ?";
+                    $params = [$clientId];
+                    if ($search !== '') {
+                        $term = '%' . $search . '%';
+                        $where .= " AND (`business_name` LIKE ? OR `contact_name` LIKE ? OR `email` LIKE ? OR `assigned_agent` LIKE ? OR `call_disposition` LIKE ? OR `notes` LIKE ? OR `city` LIKE ? OR `state` LIKE ? OR `cell_number` LIKE ? OR `status` LIKE ?)";
+                        for ($i = 0; $i < 10; $i++) {
+                            $params[] = $term;
+                        }
+                    }
+                    $where .= $buildExtraFilters('', $params);
+
+                    if ($hasAnyFilter) {
+                        $stmtF = $this->db->prepare("SELECT COUNT(*) FROM `client_leads` {$where}");
+                        $stmtF->execute($params);
+                        $filteredTotal = (int)$stmtF->fetchColumn();
+                    }
+
                     $limitSql = $limit > 0 ? "LIMIT {$limit} OFFSET {$offset}" : "";
                     $stmtFallback = $this->db->prepare("
                         SELECT * FROM `client_leads`
-                        WHERE `client_id` = ?
+                        {$where}
                         ORDER BY `id` ASC
                         {$limitSql}
                     ");
-                    $stmtFallback->execute([$clientId]);
+                    $stmtFallback->execute($params);
                     $leads = $stmtFallback->fetchAll();
+
+                    if ($includeFacets) {
+                        $fetchFacet = function (string $col) use ($clientId): array {
+                            $stmt = $this->db->prepare("
+                                SELECT DISTINCT `{$col}` FROM `client_leads`
+                                WHERE `client_id` = ? AND `{$col}` IS NOT NULL AND TRIM(`{$col}`) != ''
+                                ORDER BY `{$col}` ASC
+                            ");
+                            $stmt->execute([$clientId]);
+                            return $stmt->fetchAll(\PDO::FETCH_COLUMN);
+                        };
+                        $facets = [
+                            'dispositions' => $fetchFacet('call_disposition'),
+                            'states'       => $fetchFacet('state'),
+                            'agents'       => $fetchFacet('assigned_agent'),
+                        ];
+                    }
                 }
             }
         }
 
-        Response::success([
+        $payload = [
             'client_id'      => $clientId,
             'client_name'    => trim($client['first_name'] . ' ' . $client['last_name']),
             'total'          => $total,
@@ -680,7 +827,12 @@ class ClientController
             'limit'          => $limit,
             'offset'         => $offset,
             'leads'          => $leads
-        ], 'Client leads retrieved successfully');
+        ];
+        if ($facets !== null) {
+            $payload['facets'] = $facets;
+        }
+
+        Response::success($payload, 'Client leads retrieved successfully');
     }
 
     /**

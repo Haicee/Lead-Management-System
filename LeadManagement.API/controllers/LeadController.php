@@ -355,6 +355,7 @@ class LeadController
         $annualSales = $this->normalizeArray($input['annual_sales'] ?? []);
         $naicsCodes = $this->normalizeArray($input['naics_codes'] ?? $input['naics_code'] ?? []);
         $naicsDescs = $this->normalizeArray($input['naics_descriptions'] ?? $input['naics_description'] ?? []);
+        $batches = $this->normalizeArray($input['batches'] ?? $input['batch_names'] ?? []);
         $clients = $this->normalizeArray($input['clients'] ?? $input['client'] ?? []);
         if (isset($input['client_id']) && $input['client_id'] !== '' && $input['client_id'] !== null) {
             $clients[] = (string)$input['client_id'];
@@ -444,6 +445,7 @@ class LeadController
         $addInCondition('annual_sales', $annualSales);
         $addInCondition('naics_code', $naicsCodes);
         $addInCondition('naics_description', $naicsDescs);
+        $addInCondition('batch_name', $batches);
 
         // Client filter (supports "Unassigned" / -1, or client ID/name via multi-client junction table)
         if (!empty($clients)) {
@@ -588,6 +590,14 @@ class LeadController
         $naicsCodes = $this->db->query("SELECT DISTINCT `naics_code` FROM `leads` WHERE `naics_code` IS NOT NULL AND `naics_code` != '' ORDER BY `naics_code` ASC")->fetchAll(PDO::FETCH_COLUMN);
         $naicsDescs = $this->db->query("SELECT DISTINCT `naics_description` FROM `leads` WHERE `naics_description` IS NOT NULL AND `naics_description` != '' ORDER BY `naics_description` ASC")->fetchAll(PDO::FETCH_COLUMN);
         $agents = $this->db->query("SELECT DISTINCT `assigned_agent` FROM `leads` WHERE `assigned_agent` IS NOT NULL AND `assigned_agent` != '' ORDER BY `assigned_agent` ASC")->fetchAll(PDO::FETCH_COLUMN);
+        $batches = $this->db->query("
+            SELECT l.`batch_name`
+            FROM `leads` l
+            LEFT JOIN `import_batches` b ON l.`batch_id` = b.`id`
+            WHERE l.`batch_name` IS NOT NULL AND l.`batch_name` != ''
+            GROUP BY l.`batch_name`
+            ORDER BY MAX(COALESCE(b.`created_at`, '1970-01-01')) DESC, l.`batch_name` ASC
+        ")->fetchAll(PDO::FETCH_COLUMN);
         
         // Return available clients for the Masterlist client filter and assignment
         $clients = $this->db->query("SELECT `id`, CONCAT(TRIM(`first_name`), ' ', TRIM(`last_name`)) AS `name` FROM `clients` ORDER BY `first_name` ASC, `last_name` ASC")->fetchAll();
@@ -604,6 +614,7 @@ class LeadController
             'naics_codes'        => $naicsCodes,
             'naics_descriptions' => $naicsDescs,
             'agents'             => $agents,
+            'batches'            => $batches,
             'clients'            => $clients
         ], 'Filter options retrieved');
     }
@@ -1308,6 +1319,7 @@ class LeadController
         $annualSales = $this->normalizeArray($filters['annual_sales'] ?? []);
         $naicsCodes = $this->normalizeArray($filters['naics_codes'] ?? $filters['naics_code'] ?? []);
         $naicsDescs = $this->normalizeArray($filters['naics_descriptions'] ?? $filters['naics_description'] ?? []);
+        $batches = $this->normalizeArray($filters['batches'] ?? $filters['batch_names'] ?? []);
         $clients = $this->normalizeArray($filters['clients'] ?? $filters['client'] ?? []);
         if (isset($filters['client_id']) && $filters['client_id'] !== '' && $filters['client_id'] !== null) {
             $clients[] = (string)$filters['client_id'];
@@ -1344,6 +1356,7 @@ class LeadController
         $addInCondition('annual_sales', $annualSales);
         $addInCondition('naics_code', $naicsCodes);
         $addInCondition('naics_description', $naicsDescs);
+        $addInCondition('batch_name', $batches);
 
         if (!empty($clients)) {
             $clientClauses = [];

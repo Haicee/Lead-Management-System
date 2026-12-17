@@ -670,5 +670,58 @@
             </Border>
         </Grid>
 
+        <!-- ======================================================== -->
+        <!-- MODAL OVERLAY: Empty File / Spreadsheet Alert            -->
+        <!-- ======================================================== -->
+        <Grid Grid.Row="0" Grid.RowSpan="4"
+              Background="#770F172A"
+              Margin="-24,-20,-24,-20"
+              Visibility="{Binding IsErrorModalOpen, Converter={StaticResource BooleanToVisibilityConverter}}"
+              Panel.ZIndex="1010">
+            <Border Background="White"
+                    CornerRadius="14"
+                    Width="460"
+                    HorizontalAlignment="Center"
+                    VerticalAlignment="Center"
+                    Padding="28,24"
+                    BorderBrush="#FECACA"
+                    BorderThickness="1">
+                <Border.Effect>
+                    <DropShadowEffect BlurRadius="30" ShadowDepth="6" Opacity="0.3" Color="#000000" />
+                </Border.Effect>
+                <StackPanel>
+                    <StackPanel Orientation="Horizontal" Margin="0,0,0,14" VerticalAlignment="Center">
+                        <Border Background="#FEF2F2" CornerRadius="10" Width="44" Height="44" Margin="0,0,14,0">
+                            <TextBlock Text="⚠" FontSize="20" FontWeight="Bold" Foreground="#DC2626" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                        </Border>
+                        <StackPanel VerticalAlignment="Center">
+                            <TextBlock Text="{Binding ErrorModalTitle}"
+                                       FontSize="16"
+                                       FontWeight="Bold"
+                                       Foreground="#991B1B" />
+                            <TextBlock Text="No usable lead records were loaded"
+                                       FontSize="12"
+                                       Foreground="#B91C1C"
+                                       Margin="0,2,0,0" />
+                        </StackPanel>
+                    </StackPanel>
+
+                    <TextBlock Text="{Binding ErrorModalMessage}"
+                               FontSize="13"
+                               Foreground="#334155"
+                               TextWrapping="Wrap"
+                               Margin="0,0,0,22" />
+
+                    <Button Content="OK"
+                            Command="{Binding CloseErrorModalCommand}"
+                            Style="{StaticResource PrimaryButtonStyle}"
+                            HorizontalAlignment="Right"
+                            Padding="24,8"
+                            FontWeight="SemiBold"
+                            Cursor="Hand" />
+                </StackPanel>
+            </Border>
+        </Grid>
+
     </Grid>
 </UserControl>

@@ -88,6 +88,24 @@ namespace LeadManagement.Desktop.Models
 
         [JsonPropertyName("leads")]
         public List<LeadModel> Leads { get; set; } = new();
+
+        [JsonPropertyName("facets")]
+        public ClientLeadFacets? Facets { get; set; }
+    }
+
+    public class ClientLeadFacets
+    {
+        [JsonPropertyName("dispositions")]
+        public List<string> Dispositions { get; set; } = new();
+
+        [JsonPropertyName("states")]
+        public List<string> States { get; set; } = new();
+
+        [JsonPropertyName("agents")]
+        public List<string> Agents { get; set; } = new();
+
+        [JsonPropertyName("batches")]
+        public List<string> Batches { get; set; } = new();
     }
 
     /// <summary>
@@ -199,6 +217,9 @@ namespace LeadManagement.Desktop.Models
 
         [JsonPropertyName("agents")]
         public List<string>? Agents { get; set; }
+
+        [JsonPropertyName("batches")]
+        public List<string>? Batches { get; set; }
     }
 
     public class FilterClientItem
@@ -244,6 +265,9 @@ namespace LeadManagement.Desktop.Models
 
         [JsonPropertyName("agents")]
         public List<string> Agents { get; set; } = new();
+
+        [JsonPropertyName("batches")]
+        public List<string> Batches { get; set; } = new();
 
         [JsonPropertyName("clients")]
         public List<FilterClientItem> Clients { get; set; } = new();

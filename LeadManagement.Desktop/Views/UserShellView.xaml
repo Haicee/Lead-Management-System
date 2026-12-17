@@ -5,6 +5,7 @@
              xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
              xmlns:viewmodels="clr-namespace:LeadManagement.Desktop.ViewModels"
              xmlns:models="clr-namespace:LeadManagement.Desktop.Models"
+             xmlns:controls="clr-namespace:LeadManagement.Desktop.Controls"
              mc:Ignorable="d" 
              d:DataContext="{d:DesignInstance Type=viewmodels:MainViewModel, IsDesignTimeCreatable=True}"
              d:DesignHeight="850" d:DesignWidth="1240"
@@ -566,14 +567,47 @@
                                 <ColumnDefinition Width="*"/>
                                 <ColumnDefinition Width="Auto"/>
                             </Grid.ColumnDefinitions>
- 
+
+                            <!-- Multi-select Filters: Call Disposition, State, Agent -->
+                            <WrapPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center" Margin="0,0,12,0">
+                                <controls:MultiSelectDropdown Width="195"
+                                                              ItemsSource="{Binding UserDashboard.PreviewDispositionItems}"
+                                                              HeaderText="Call Disposition"
+                                                              Margin="0,2,8,2"
+                                                              ToolTip="Filter by Call Disposition — select multiple" />
+
+                                <controls:MultiSelectDropdown Width="155"
+                                                              ItemsSource="{Binding UserDashboard.PreviewStateItems}"
+                                                              HeaderText="State"
+                                                              Margin="0,2,8,2"
+                                                              ToolTip="Filter by State — select multiple" />
+
+                                <controls:MultiSelectDropdown Width="175"
+                                                              ItemsSource="{Binding UserDashboard.PreviewAgentItems}"
+                                                              HeaderText="Agent"
+                                                              Margin="0,2,8,2"
+                                                              ToolTip="Filter by Assigned Agent — select multiple" />
+
+                                <Button Content="✕ Clear Filters"
+                                        Command="{Binding UserDashboard.ClearPreviewFiltersCommand}"
+                                        Visibility="{Binding UserDashboard.HasActivePreviewFilters, Converter={StaticResource BooleanToVisibilityConverter}}"
+                                        Style="{StaticResource SecondaryButtonStyle}"
+                                        Height="34"
+                                        Padding="12,0"
+                                        Margin="0,2,0,2"
+                                        FontSize="12"
+                                        Foreground="#DC2626"
+                                        BorderBrush="#FECACA"
+                                        Background="#FEF2F2"
+                                        ToolTip="Clear all active filters and search"/>
+                            </WrapPanel>
 
                             <!-- Instant Search Box -->
-                            <Grid Grid.Column="1" MaxWidth="780" HorizontalAlignment="Right" VerticalAlignment="Center">
+                            <Grid Grid.Column="1" MaxWidth="420" HorizontalAlignment="Right" VerticalAlignment="Center">
                                 <TextBox Text="{Binding UserDashboard.PreviewSearchText, UpdateSourceTrigger=PropertyChanged}"
                                          Style="{StaticResource ModernTextBoxStyle}"
                                          Padding="38,0,12,0"
-                                         Width="480"
+                                         Width="360"
                                          Height="40"/>
                                          
                                 <TextBlock Text="🔍" Foreground="#94A3B8" FontSize="13"
@@ -1209,8 +1243,63 @@
                                     <TextBox Text="{Binding UserDashboard.ProfileNaicsDescription, UpdateSourceTrigger=PropertyChanged}" Style="{StaticResource ModernTextBoxStyle}" Height="36" Padding="10,6" FontSize="13" />
                                 </StackPanel>
                                 <StackPanel Grid.Row="7" Grid.Column="2" Grid.ColumnSpan="3" Margin="0,0,0,10">
-                                    <TextBlock Text="Notes" FontSize="11" FontWeight="SemiBold" Foreground="#475569" Margin="0,0,0,4" />
-                                    <TextBox Text="{Binding UserDashboard.ProfileNotes, UpdateSourceTrigger=PropertyChanged}" Style="{StaticResource ModernTextBoxStyle}" Height="36" Padding="10,6" FontSize="13" />
+                                    <Grid Margin="0,0,0,4">
+                                        <TextBlock Text="Notes" FontSize="11" FontWeight="SemiBold" Foreground="#475569" VerticalAlignment="Center" />
+                                        <Button HorizontalAlignment="Right"
+                                                Command="{Binding UserDashboard.ToggleProfileNotesCommand}"
+                                                Cursor="Hand"
+                                                Background="Transparent"
+                                                BorderThickness="0"
+                                                Padding="4,1"
+                                                ToolTip="Click to expand or collapse Notes">
+                                            <Button.Template>
+                                                <ControlTemplate TargetType="Button">
+                                                    <Border Background="#EFF6FF" BorderBrush="#BFDBFE" BorderThickness="1" CornerRadius="4" Padding="7,2">
+                                                        <TextBlock FontSize="10.5" FontWeight="SemiBold" Foreground="#2563EB">
+                                                            <TextBlock.Style>
+                                                                <Style TargetType="TextBlock">
+                                                                    <Setter Property="Text" Value="⤢ Expand"/>
+                                                                    <Style.Triggers>
+                                                                        <DataTrigger Binding="{Binding UserDashboard.IsProfileNotesExpanded}" Value="True">
+                                                                            <Setter Property="Text" Value="⤡ Collapse"/>
+                                                                        </DataTrigger>
+                                                                    </Style.Triggers>
+                                                                </Style>
+                                                            </TextBlock.Style>
+                                                        </TextBlock>
+                                                    </Border>
+                                                </ControlTemplate>
+                                            </Button.Template>
+                                        </Button>
+                                    </Grid>
+                                    <TextBox x:Name="TxtProfileNotes"
+                                             Text="{Binding UserDashboard.ProfileNotes, UpdateSourceTrigger=PropertyChanged}"
+                                             PreviewMouseLeftButtonDown="TxtProfileNotes_PreviewMouseLeftButtonDown"
+                                             GotKeyboardFocus="TxtProfileNotes_GotKeyboardFocus"
+                                             FontSize="13"
+                                             VerticalScrollBarVisibility="Auto"
+                                             Cursor="IBeam">
+                                        <TextBox.Style>
+                                            <Style TargetType="TextBox" BasedOn="{StaticResource ModernTextBoxStyle}">
+                                                <Setter Property="Height" Value="36"/>
+                                                <Setter Property="Padding" Value="10,6"/>
+                                                <Setter Property="TextWrapping" Value="NoWrap"/>
+                                                <Setter Property="AcceptsReturn" Value="False"/>
+                                                <Setter Property="VerticalContentAlignment" Value="Center"/>
+                                                <Style.Triggers>
+                                                    <DataTrigger Binding="{Binding UserDashboard.IsProfileNotesExpanded}" Value="True">
+                                                        <Setter Property="Height" Value="Auto"/>
+                                                        <Setter Property="MinHeight" Value="130"/>
+                                                        <Setter Property="MaxHeight" Value="260"/>
+                                                        <Setter Property="Padding" Value="10,8"/>
+                                                        <Setter Property="TextWrapping" Value="Wrap"/>
+                                                        <Setter Property="AcceptsReturn" Value="True"/>
+                                                        <Setter Property="VerticalContentAlignment" Value="Top"/>
+                                                    </DataTrigger>
+                                                </Style.Triggers>
+                                            </Style>
+                                        </TextBox.Style>
+                                    </TextBox>
                                 </StackPanel>
                             </Grid>
 
