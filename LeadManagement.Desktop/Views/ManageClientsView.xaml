@@ -5,6 +5,7 @@
              xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
              xmlns:vm="clr-namespace:LeadManagement.Desktop.ViewModels"
              xmlns:models="clr-namespace:LeadManagement.Desktop.Models"
+             xmlns:controls="clr-namespace:LeadManagement.Desktop.Controls"
              mc:Ignorable="d"
              d:DesignHeight="900" d:DesignWidth="1250"
              FontFamily="{StaticResource AppFontFamily}"
@@ -357,11 +358,11 @@
                     </Grid.ColumnDefinitions>
 
                     <!-- Instant Search Box -->
-                    <Grid Grid.Column="1" MaxWidth="780" HorizontalAlignment="Right" VerticalAlignment="Center">
+                    <Grid Grid.Column="1" MaxWidth="420" HorizontalAlignment="Right" VerticalAlignment="Center">
                         <TextBox Text="{Binding PreviewSearchText, UpdateSourceTrigger=PropertyChanged}"
                                  Style="{StaticResource ModernTextBoxStyle}"
-                                 Padding="38,0,12,0"
-                                 Width="480"
+                                 Padding="28,0,12,0"
+                                 Width="370"
                                  Height="40"/>
                         <TextBlock Text="🔍" Foreground="#94A3B8" FontSize="13"
                                    VerticalAlignment="Center" HorizontalAlignment="Left" Margin="12,0,0,0"
@@ -386,16 +387,41 @@
                         </TextBlock>
                     </Grid>
 
-                    <!-- Quick Total Leads Chip -->
-                    <StackPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center">
-                        <Border Background="White" BorderBrush="{StaticResource BorderBrush}" BorderThickness="1" CornerRadius="8" Padding="12,6">
-                            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                                <TextBlock Text="📊 Total Leads: " FontSize="12" Foreground="{StaticResource TextSecondaryBrush}"/>
-                                <TextBlock Text="{Binding FilteredPreviewLeads.Count, Mode=OneWay, StringFormat={}{0:N0}}"
-                                           FontSize="12" FontWeight="Bold" Foreground="{StaticResource TextPrimaryBrush}"/>
-                            </StackPanel>
-                        </Border>
-                    </StackPanel>
+                    <!-- Total Leads Chip & Multi-Select Filters (Disposition, Agent, State) -->
+                    <WrapPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center" Margin="0,0,12,0">
+                         
+
+                        <controls:MultiSelectDropdown Width="185"
+                                                      ItemsSource="{Binding PreviewDispositionItems}"
+                                                      HeaderText="Disposition"
+                                                      Margin="0,2,8,2"
+                                                      ToolTip="Filter by Call Disposition — select multiple" />
+
+                        <controls:MultiSelectDropdown Width="170"
+                                                      ItemsSource="{Binding PreviewAgentItems}"
+                                                      HeaderText="Agent"
+                                                      Margin="0,2,8,2"
+                                                      ToolTip="Filter by Assigned Agent — select multiple" />
+
+                        <controls:MultiSelectDropdown Width="145"
+                                                      ItemsSource="{Binding PreviewStateItems}"
+                                                      HeaderText="State"
+                                                      Margin="0,2,8,2"
+                                                      ToolTip="Filter by State — select multiple" />
+
+                        <Button Content="✕ Clear Filters"
+                                Command="{Binding ClearPreviewFiltersCommand}"
+                                Visibility="{Binding HasActivePreviewFilters, Converter={StaticResource BooleanToVisibilityConverter}}"
+                                Style="{StaticResource SecondaryButtonStyle}"
+                                Height="34"
+                                Padding="12,0"
+                                Margin="0,2,0,2"
+                                FontSize="12"
+                                Foreground="#DC2626"
+                                BorderBrush="#FECACA"
+                                Background="#FEF2F2"
+                                ToolTip="Clear all active filters and search"/>
+                    </WrapPanel>
                 </Grid>
             </Border>
 

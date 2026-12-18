@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
+using System.ComponentModel;
 using System.IO;
 using System.Linq;
 using System.Threading.Tasks;
@@ -126,6 +127,7 @@ namespace LeadManagement.Desktop.ViewModels
             ConfirmRenameListCommand = new RelayCommand(async () => await ExecuteConfirmRenameListAsync(), () => !IsRenamingList);
             DeleteClientListCommand = new RelayCommand<ClientListModel>(async l => await ExecuteDeleteClientListAsync(l));
             ClosePreviewCommand  = new RelayCommand(ExecuteClosePreview);
+            ClearPreviewFiltersCommand = new RelayCommand(ExecuteClearPreviewFilters, () => HasActivePreviewFilters);
             DismissBannerCommand = new RelayCommand(ExecuteDismissBanner);
             CallLeadCommand      = new RelayCommand<LeadModel>(ExecuteCallLead);
             CancelLoadingModalCommand = new RelayCommand(ExecuteCancelLoadingModal);
@@ -254,8 +256,136 @@ namespace LeadManagement.Desktop.ViewModels
             set
             {
                 if (SetProperty(ref _previewSearchText, value))
+                {
+                    OnPropertyChanged(nameof(HasActivePreviewFilters));
+                    CommandManager.InvalidateRequerySuggested();
                     ApplyPreviewSearch();
+                }
             }
+        }
+
+        private bool _suppressPreviewFilterChanges;
+        public RangeObservableCollection<FilterItem> PreviewDispositionItems { get; } = new();
+        public RangeObservableCollection<FilterItem> PreviewStateItems { get; } = new();
+        public RangeObservableCollection<FilterItem> PreviewAgentItems { get; } = new();
+
+        public bool HasActivePreviewFilters =>
+            !string.IsNullOrWhiteSpace(PreviewSearchText) ||
+            PreviewDispositionItems.Any(i => i.IsSelected) ||
+            PreviewStateItems.Any(i => i.IsSelected) ||
+            PreviewAgentItems.Any(i => i.IsSelected);
+
+        public ICommand ClearPreviewFiltersCommand { get; }
+
+        private static List<string> GetSelectedFilterNames(IEnumerable<FilterItem> items) =>
+            items.Where(i => i.IsSelected && !string.IsNullOrWhiteSpace(i.Name))
+                 .Select(i => i.Name)
+                 .ToList();
+
+        private void OnPreviewFilterItemPropertyChanged(object? sender, PropertyChangedEventArgs e)
+        {
+            if (_suppressPreviewFilterChanges || e.PropertyName != nameof(FilterItem.IsSelected))
+                return;
+
+            OnPropertyChanged(nameof(HasActivePreviewFilters));
+            CommandManager.InvalidateRequerySuggested();
+            ApplyPreviewSearch();
+        }
+
+        private void PopulateFilterItems(RangeObservableCollection<FilterItem> target, IEnumerable<string> values)
+        {
+            var previouslySelected = new HashSet<string>(
+                target.Where(i => i.IsSelected).Select(i => i.Name),
+                StringComparer.OrdinalIgnoreCase);
+
+            foreach (var old in target)
+                old.PropertyChanged -= OnPreviewFilterItemPropertyChanged;
+
+            var newItems = values
+                .Where(v => !string.IsNullOrWhiteSpace(v))
+                .Distinct(StringComparer.OrdinalIgnoreCase)
+                .Select(v =>
+                {
+                    var item = new FilterItem
+                    {
+                        Name = v,
+                        IsSelected = previouslySelected.Contains(v)
+                    };
+                    item.PropertyChanged += OnPreviewFilterItemPropertyChanged;
+                    return item;
+                })
+                .ToList();
+
+            _suppressPreviewFilterChanges = true;
+            try
+            {
+                target.ReplaceAll(newItems);
+            }
+            finally
+            {
+                _suppressPreviewFilterChanges = false;
+            }
+        }
+
+        private void PopulatePreviewFiltersFromLeads(IEnumerable<LeadModel> leads, IEnumerable<string>? extraAgentNames = null)
+        {
+            var list = leads.ToList();
+
+            var dispOptions = new List<string> { "(No Disposition)" };
+            dispOptions.AddRange(CallDispositionHelper.Dispositions.Select(d => d.Name));
+            dispOptions.AddRange(list.Select(l => l.CallDisposition).Where(d => !string.IsNullOrWhiteSpace(d)));
+            PopulateFilterItems(PreviewDispositionItems, dispOptions);
+
+            var stateOptions = new List<string> { "(No State)" };
+            stateOptions.AddRange(list.Select(l => l.State).Where(s => !string.IsNullOrWhiteSpace(s)).OrderBy(s => s));
+            PopulateFilterItems(PreviewStateItems, stateOptions);
+
+            var agentOptions = new List<string> { "Unassigned" };
+            if (extraAgentNames != null)
+            {
+                agentOptions.AddRange(extraAgentNames.Where(a => !string.IsNullOrWhiteSpace(a)));
+            }
+            agentOptions.AddRange(list.Select(l => l.AssignedAgent).Where(a => !string.IsNullOrWhiteSpace(a)).OrderBy(a => a));
+            PopulateFilterItems(PreviewAgentItems, agentOptions);
+        }
+
+        private void ResetPreviewFilterSelections(bool clearItems)
+        {
+            _suppressPreviewFilterChanges = true;
+            try
+            {
+                if (clearItems)
+                {
+                    foreach (var item in PreviewDispositionItems) item.PropertyChanged -= OnPreviewFilterItemPropertyChanged;
+                    foreach (var item in PreviewStateItems) item.PropertyChanged -= OnPreviewFilterItemPropertyChanged;
+                    foreach (var item in PreviewAgentItems) item.PropertyChanged -= OnPreviewFilterItemPropertyChanged;
+                    PreviewDispositionItems.ReplaceAll(Array.Empty<FilterItem>());
+                    PreviewStateItems.ReplaceAll(Array.Empty<FilterItem>());
+                    PreviewAgentItems.ReplaceAll(Array.Empty<FilterItem>());
+                }
+                else
+                {
+                    foreach (var item in PreviewDispositionItems) item.IsSelected = false;
+                    foreach (var item in PreviewStateItems) item.IsSelected = false;
+                    foreach (var item in PreviewAgentItems) item.IsSelected = false;
+                }
+            }
+            finally
+            {
+                _suppressPreviewFilterChanges = false;
+            }
+            OnPropertyChanged(nameof(HasActivePreviewFilters));
+            CommandManager.InvalidateRequerySuggested();
+        }
+
+        private void ExecuteClearPreviewFilters()
+        {
+            ResetPreviewFilterSelections(clearItems: false);
+            _previewSearchText = string.Empty;
+            OnPropertyChanged(nameof(PreviewSearchText));
+            OnPropertyChanged(nameof(HasActivePreviewFilters));
+            CommandManager.InvalidateRequerySuggested();
+            ApplyPreviewSearch();
         }
 
         public bool IsLoadingPreview
@@ -1216,7 +1346,9 @@ namespace LeadManagement.Desktop.ViewModels
             IsPreviewOpen    = true;
             PreviewTitle     = file.FileName;
             PreviewSubtitle  = $"{file.ClientName}  ·  {file.TotalLeads:N0} leads  ·  {file.FileSize}  ·  {file.FormattedDate}";
-            PreviewSearchText = string.Empty;
+            _previewSearchText = string.Empty;
+            OnPropertyChanged(nameof(PreviewSearchText));
+            ResetPreviewFilterSelections(clearItems: true);
             _allPreviewLeads.Clear();
             FilteredPreviewLeads = new ObservableCollection<LeadModel>();
 
@@ -1281,6 +1413,7 @@ namespace LeadManagement.Desktop.ViewModels
                     }
 
                     PreviewSubtitle  = $"{file.ClientName}  ·  {_allPreviewLeads.Count:N0} leads  ·  {file.FileSize}  ·  {file.FormattedDate}";
+                    PopulatePreviewFiltersFromLeads(_allPreviewLeads, agentNames);
                     ApplyPreviewSearch();
                 }
                 else
@@ -1311,7 +1444,9 @@ namespace LeadManagement.Desktop.ViewModels
             IsPreviewOpen    = true;
             PreviewTitle     = $"{client.FullName}'s Assigned Leads";
             PreviewSubtitle  = $"{client.FullName}  ·  {client.TotalLeads:N0} leads assigned from Masterlist";
-            PreviewSearchText = string.Empty;
+            _previewSearchText = string.Empty;
+            OnPropertyChanged(nameof(PreviewSearchText));
+            ResetPreviewFilterSelections(clearItems: true);
             _allPreviewLeads.Clear();
             FilteredPreviewLeads = new ObservableCollection<LeadModel>();
 
@@ -1368,6 +1503,7 @@ namespace LeadManagement.Desktop.ViewModels
                     }
 
                     PreviewSubtitle  = $"{client.FullName}  ·  {_allPreviewLeads.Count:N0} leads assigned from Masterlist";
+                    PopulatePreviewFiltersFromLeads(_allPreviewLeads, agentNames);
                     ApplyPreviewSearch();
                 }
                 else
@@ -1516,7 +1652,9 @@ namespace LeadManagement.Desktop.ViewModels
             IsPreviewOpen     = true;
             PreviewTitle      = $"{list.ClientName} — {list.ListName}";
             PreviewSubtitle   = $"{list.ClientName}  ·  {list.ListName}  ·  {list.TotalLeads:N0} leads  ·  {list.FormattedDate}";
-            PreviewSearchText = string.Empty;
+            _previewSearchText = string.Empty;
+            OnPropertyChanged(nameof(PreviewSearchText));
+            ResetPreviewFilterSelections(clearItems: true);
             _allPreviewLeads.Clear();
             FilteredPreviewLeads = new ObservableCollection<LeadModel>();
 
@@ -1572,6 +1710,7 @@ namespace LeadManagement.Desktop.ViewModels
                     }
 
                     PreviewSubtitle = $"{list.ClientName}  ·  {list.ListName}  ·  {_allPreviewLeads.Count:N0} leads  ·  {list.FormattedDate}";
+                    PopulatePreviewFiltersFromLeads(_allPreviewLeads, agentNames);
                     ApplyPreviewSearch();
                 }
                 else
@@ -1761,31 +1900,73 @@ namespace LeadManagement.Desktop.ViewModels
         private void ApplyPreviewSearch()
         {
             var q = PreviewSearchText?.Trim() ?? string.Empty;
-            if (string.IsNullOrEmpty(q))
+            var selDisp = GetSelectedFilterNames(PreviewDispositionItems);
+            var selState = GetSelectedFilterNames(PreviewStateItems);
+            var selAgent = GetSelectedFilterNames(PreviewAgentItems);
+
+            if (string.IsNullOrEmpty(q) && selDisp.Count == 0 && selState.Count == 0 && selAgent.Count == 0)
             {
                 FilteredPreviewLeads = new ObservableCollection<LeadModel>(_allPreviewLeads);
+                return;
             }
-            else
+
+            var filtered = _allPreviewLeads.Where(l =>
             {
-                var filtered = _allPreviewLeads.Where(l =>
-                    (l.BusinessName?.Contains(q, StringComparison.OrdinalIgnoreCase) == true) ||
-                    (l.ContactName?.Contains(q, StringComparison.OrdinalIgnoreCase) == true) ||
-                    (l.Email?.Contains(q, StringComparison.OrdinalIgnoreCase) == true) ||
-                    (l.AssignedAgent?.Contains(q, StringComparison.OrdinalIgnoreCase) == true) ||
-                    (l.CallDisposition?.Contains(q, StringComparison.OrdinalIgnoreCase) == true) ||
-                    (l.Notes?.Contains(q, StringComparison.OrdinalIgnoreCase) == true) ||
-                    (l.City?.Contains(q, StringComparison.OrdinalIgnoreCase) == true) ||
-                    (l.State?.Contains(q, StringComparison.OrdinalIgnoreCase) == true) ||
-                    (l.CellNumber?.Contains(q, StringComparison.OrdinalIgnoreCase) == true) ||
-                    (l.Status?.Contains(q, StringComparison.OrdinalIgnoreCase) == true));
-                FilteredPreviewLeads = new ObservableCollection<LeadModel>(filtered);
-            }
+                if (!string.IsNullOrEmpty(q))
+                {
+                    bool matchesSearch =
+                        (l.BusinessName?.Contains(q, StringComparison.OrdinalIgnoreCase) == true) ||
+                        (l.ContactName?.Contains(q, StringComparison.OrdinalIgnoreCase) == true) ||
+                        (l.Email?.Contains(q, StringComparison.OrdinalIgnoreCase) == true) ||
+                        (l.AssignedAgent?.Contains(q, StringComparison.OrdinalIgnoreCase) == true) ||
+                        (l.CallDisposition?.Contains(q, StringComparison.OrdinalIgnoreCase) == true) ||
+                        (l.Notes?.Contains(q, StringComparison.OrdinalIgnoreCase) == true) ||
+                        (l.City?.Contains(q, StringComparison.OrdinalIgnoreCase) == true) ||
+                        (l.State?.Contains(q, StringComparison.OrdinalIgnoreCase) == true) ||
+                        (l.CellNumber?.Contains(q, StringComparison.OrdinalIgnoreCase) == true) ||
+                        (l.Status?.Contains(q, StringComparison.OrdinalIgnoreCase) == true);
+                    if (!matchesSearch) return false;
+                }
+
+                if (selDisp.Count > 0)
+                {
+                    var d = l.CallDisposition?.Trim() ?? string.Empty;
+                    bool match = selDisp.Any(sd =>
+                        (sd.Equals("(No Disposition)", StringComparison.OrdinalIgnoreCase) && string.IsNullOrEmpty(d)) ||
+                        d.Equals(sd, StringComparison.OrdinalIgnoreCase));
+                    if (!match) return false;
+                }
+
+                if (selState.Count > 0)
+                {
+                    var s = l.State?.Trim() ?? string.Empty;
+                    bool match = selState.Any(ss =>
+                        (ss.Equals("(No State)", StringComparison.OrdinalIgnoreCase) && string.IsNullOrEmpty(s)) ||
+                        s.Equals(ss, StringComparison.OrdinalIgnoreCase));
+                    if (!match) return false;
+                }
+
+                if (selAgent.Count > 0)
+                {
+                    var a = l.AssignedAgent?.Trim() ?? string.Empty;
+                    bool match = selAgent.Any(sa =>
+                        (sa.Equals("Unassigned", StringComparison.OrdinalIgnoreCase) && string.IsNullOrEmpty(a)) ||
+                        a.Equals(sa, StringComparison.OrdinalIgnoreCase));
+                    if (!match) return false;
+                }
+
+                return true;
+            });
+
+            FilteredPreviewLeads = new ObservableCollection<LeadModel>(filtered);
         }
 
         private void ExecuteClosePreview()
         {
             IsPreviewOpen = false;
-            PreviewSearchText = string.Empty;
+            ResetPreviewFilterSelections(clearItems: true);
+            _previewSearchText = string.Empty;
+            OnPropertyChanged(nameof(PreviewSearchText));
             _allPreviewLeads.Clear();
             FilteredPreviewLeads = new ObservableCollection<LeadModel>();
         }

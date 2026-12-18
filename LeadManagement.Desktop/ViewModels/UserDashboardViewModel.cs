@@ -533,9 +533,10 @@ namespace LeadManagement.Desktop.ViewModels
         private static readonly HashSet<string> AutoDeleteDispositions = new(StringComparer.OrdinalIgnoreCase)
         {
             "DNC",
-            "No Answer",
             "Fax Tone",
-            "Deceased"
+            "Invalid Number",
+            "Not in Service",
+            "Disconnected Number"
         };
 
         private readonly Dictionary<int, string> _lastSyncedDispositions = new();

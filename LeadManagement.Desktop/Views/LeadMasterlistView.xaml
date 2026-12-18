@@ -963,7 +963,6 @@
                                                         <TextBlock Grid.Column="1" FontSize="12" FontWeight="Medium" Foreground="#3730A3"
                                                                    TextTrimming="CharacterEllipsis" VerticalAlignment="Center" Margin="0,0,8,0"
                                                                    ToolTip="{Binding ClientNames}">
-                                                            <Run Text="🏢 " />
                                                             <Run Text="{Binding ClientNames, Mode=OneWay}" />
                                                         </TextBlock>
 
